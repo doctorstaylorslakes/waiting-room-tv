@@ -10,8 +10,8 @@
   .layer.show { opacity: 1; }
   .slide { width: 100%; height: 100%; object-fit: contain; background: #000; }
   /* YouTube players are built at 1280x720 and scaled to fill the screen, so YouTube streams 720p (lighter for TV players) */
-  .yt-box { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; }
-  .yt-box iframe, .yt-box > div { width: 1280px; height: 720px; border: 0; pointer-events: none; }
+  .yt-box { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .yt-box iframe, .yt-box > div { width: 100%; height: 100%; border: 0; pointer-events: none; }
   /* TV-style corner logo */
   #logo { position: fixed; top: 3.5vh; right: 2.2vw; width: 6.5vw; padding: 0.55vw; background: rgba(255,255,255,0.88);
           border-radius: 0.9vw; box-shadow: 0 0.3vw 1vw rgba(0,0,0,0.3); z-index: 10; transition: opacity 0.8s ease; }
@@ -184,10 +184,17 @@ function onClinicState(e) {
 
 /* ---------- YouTube players ---------- */
 
+// The player's size in real screen pixels decides the quality YouTube sends. TV players often report a
+// pixel density of 2 or more, so divide by it to keep the player at 1280x720 real pixels (720p).
+const DPR = Math.max(1, window.devicePixelRatio || 1);
+const PW = Math.round(1280 / DPR), PH = Math.round(720 / DPR);
 function fitPlayers() {
-  const s = Math.max(innerWidth / 1280, innerHeight / 720);
-  const x = (innerWidth - 1280 * s) / 2, y = (innerHeight - 720 * s) / 2;
-  document.querySelectorAll(".yt-box").forEach(b => b.style.transform = `translate(${x}px, ${y}px) scale(${s})`);
+  const s = Math.max(innerWidth / PW, innerHeight / PH);
+  const x = (innerWidth - PW * s) / 2, y = (innerHeight - PH * s) / 2;
+  document.querySelectorAll(".yt-box").forEach(b => {
+    b.style.width = PW + "px"; b.style.height = PH + "px";
+    b.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+  });
 }
 fitPlayers();
 addEventListener("resize", fitPlayers);
@@ -205,7 +212,7 @@ document.head.appendChild(tag);
 
 window.onYouTubeIframeAPIReady = function () {
   entPlayer = new YT.Player("entPlayer", {
-    width: 1280, height: 720,
+    width: PW, height: PH,
     playerVars: vars,
     events: {
       onReady: () => {
@@ -222,7 +229,7 @@ window.onYouTubeIframeAPIReady = function () {
   });
   if (!CLINIC_VIDEOS.length) return;   // no clinic videos: don't load a second player (saves memory)
   clinicPlayer = new YT.Player("clinicPlayer", {
-    width: 1280, height: 720,
+    width: PW, height: PH,
     playerVars: vars,
     events: {
       onReady: () => { clinicReady = true; },
