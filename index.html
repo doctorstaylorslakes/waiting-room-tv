@@ -47,6 +47,7 @@ const BREAK_SECONDS         = 60;   // roughly how long each clinic break lasts
 const SECONDS_PER_SLIDE     = 15;   // how long each clinic image stays up
 const RELOAD_HOURS          = 6;    // reload now and then to pick up new uploads
 const LOGO_ON_CLINIC_IMAGES = false; // corner logo over clinic images too (most already show the logo)
+const CAPTIONS              = true;  // show English captions on videos that have them
 
 /* ====================================================================== */
 
@@ -157,6 +158,7 @@ function onEntState(e) {
   if (e.data === YT.PlayerState.PLAYING) {
     entErrors = 0;
     clearTimeout(entWatch);
+    captionsOn(entPlayer);
     if (mode === "ent") showOnly(entLayer);
     else entPlayer.pauseVideo();   // a playlist auto-advanced during a break
   }
@@ -171,6 +173,7 @@ function onEntError() {
 function onClinicState(e) {
   if (e.data === YT.PlayerState.PLAYING) {
     clearTimeout(clinicWatch);
+    captionsOn(clinicPlayer);
     if (mode === "break") showOnly(clinicLayer);
   } else if (e.data === YT.PlayerState.ENDED) {
     clinicVideoDone();
@@ -179,7 +182,13 @@ function onClinicState(e) {
 
 /* ---------- YouTube players ---------- */
 
-const vars = { autoplay: 0, mute: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1 };
+const vars = { autoplay: 0, mute: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1,
+               cc_load_policy: CAPTIONS ? 1 : 0, cc_lang_pref: "en", hl: "en" };
+
+function captionsOn(p) {
+  if (!CAPTIONS) return;
+  try { p.loadModule("captions"); p.setOption("captions", "track", { languageCode: "en" }); } catch (e) {}
+}
 const tag = document.createElement("script");
 tag.src = "https://www.youtube.com/iframe_api";
 document.head.appendChild(tag);
