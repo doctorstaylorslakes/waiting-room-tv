@@ -153,6 +153,7 @@ function startEntertainment() {
 }
 
 function onEntState(e) {
+  if (e.data === YT.PlayerState.CUED && !entReady) { entReady = true; return; }   // playlist loaded and ready to play
   if (e.data === YT.PlayerState.PLAYING) {
     entErrors = 0;
     clearTimeout(entWatch);
@@ -193,7 +194,7 @@ window.onYouTubeIframeAPIReady = function () {
         else return;
         entPlayer.setLoop(true);
         entPlayer.mute();
-        entReady = true;
+        setTimeout(() => { entReady = true; }, 8000);   // safety net if YouTube never reports "cued"
       },
       onStateChange: onEntState,
       onError: onEntError,
