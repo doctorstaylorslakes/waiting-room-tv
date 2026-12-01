@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doctors Taylors Lakes – Waiting Room TV</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  .layer { position: fixed; inset: 0; opacity: 0; transition: opacity 0.8s ease; }
+  .layer.show { opacity: 1; }
+  .slide { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #player, #player iframe { width: 100%; height: 100%; border: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<img id="imgA" class="layer slide" alt="">
+<img id="imgB" class="layer slide" alt="">
+<div id="videoLayer" class="layer"><div id="player"></div></div>
+
+<script>
+/* ================== SETTINGS – edit these ================== */
+
+// Clinic slides, in order. Add a new image to the images folder, then add its name here.
+const SLIDES = [
+  "images/01-cover.jpg",
+  "images/02-procedures.jpg",
+  "images/03-vaccines.jpg",
+  "images/04-three-yo.jpg",
+  "images/05-iud.jpg",
+  "images/06-implanon.jpg",
+  "images/07-services.jpg",
+  "images/08-doctors.jpg",
+  "images/09-team.jpg",
+  "images/10-book.jpg",
+];
+
+// Entertainment videos: the YouTube video ID is the part after "watch?v=" in the link.
+const VIDEOS = [
+  "aqz-KE-bpKQ",   // Big Buck Bunny (Blender Foundation) – test video
+];
+
+const SECONDS_PER_SLIDE = 15;   // how long each clinic slide stays up
+const SLIDES_PER_BREAK  = 4;    // how many clinic slides between videos
+const MAX_VIDEO_SECONDS = 90;   // cut long videos short (0 = play the whole video). 90 is for testing.
+const RELOAD_HOURS      = 6;    // reload the page now and then to pick up changes
+
+/* ============================================================ */
+
+const imgs = [document.getElementById("imgA"), document.getElementById("imgB")];
+const videoLayer = document.getElementById("videoLayer");
+let front = 0, slideIndex = 0, videoIndex = 0, player = null, playerReady = false;
+let videoTimer = null, watchdog = null, needReload = false;
+const loadedAt = Date.now();
+
+// Preload slides so they appear instantly
+SLIDES.forEach(src => { const i = new Image(); i.src = src; });
+
+function hideAll() {
+  imgs.forEach(i => i.classList.remove("show"));
+  videoLayer.classList.remove("show");
+}
+
+function showSlide(src) {
+  const back = 1 - front;
+  const next = imgs[back];
+  front = back;
+  next.src = src;
+  next.decode().catch(() => {}).then(() => {
+    if (front !== back) return;   // a newer slide has already taken over
+    videoLayer.classList.remove("show");
+    next.classList.add("show");
+    imgs[1 - back].classList.remove("show");
+  });
+}
+
+// Play a block of clinic slides, carrying on from where the last break stopped
+function playBreak(remaining) {
+  if (!SLIDES.length) return playVideo();
+  if (remaining <= 0) return VIDEOS.length ? playVideo() : playBreak(SLIDES_PER_BREAK);
+  showSlide(SLIDES[slideIndex]);
+  slideIndex = (slideIndex + 1) % SLIDES.length;
+  setTimeout(() => playBreak(remaining - 1), SECONDS_PER_SLIDE * 1000);
+}
+
+function afterVideo() {
+  clearTimeout(videoTimer); clearTimeout(watchdog); videoTimer = null;
+  try { player && player.stopVideo(); } catch (e) {}
+  if (RELOAD_HOURS && Date.now() - loadedAt > RELOAD_HOURS * 3600 * 1000) return location.reload();
+  playBreak(SLIDES_PER_BREAK);
+}
+
+function playVideo() {
+  if (!VIDEOS.length || !playerReady) return playBreak(SLIDES_PER_BREAK);
+  const id = VIDEOS[videoIndex];
+  videoIndex = (videoIndex + 1) % VIDEOS.length;
+  player.loadVideoById(id);
+  player.mute();
+  // If the video hasn't started within 20 seconds, skip it
+  watchdog = setTimeout(afterVideo, 20000);
+}
+
+function onPlayerState(e) {
+  if (e.data === YT.PlayerState.PLAYING) {
+    clearTimeout(watchdog);
+    hideAll();
+    videoLayer.classList.add("show");
+    if (MAX_VIDEO_SECONDS > 0 && !videoTimer) videoTimer = setTimeout(() => { videoTimer = null; afterVideo(); }, MAX_VIDEO_SECONDS * 1000);
+  } else if (e.data === YT.PlayerState.ENDED) {
+    videoTimer = null;
+    afterVideo();
+  }
+}
+
+// YouTube player
+const tag = document.createElement("script");
+tag.src = "https://www.youtube.com/iframe_api";
+document.head.appendChild(tag);
+window.onYouTubeIframeAPIReady = function () {
+  player = new YT.Player("player", {
+    playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1 },
+    events: {
+      onReady: () => { playerReady = true; },
+      onStateChange: onPlayerState,
+      onError: () => { videoTimer = null; afterVideo(); },  // video unavailable or not embeddable: skip it
+    },
+  });
+};
+
+// Start with a clinic break, then alternate with videos
+playBreak(SLIDES_PER_BREAK);
+</script>
+</body>
+</html>
