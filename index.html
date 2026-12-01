@@ -64,7 +64,7 @@ const loadedAt = Date.now();
 
 let pool = [], poolIndex = 0;                  // clinic items, shared across breaks so each break carries on
 let entPlayer = null, clinicPlayer = null, entReady = false, clinicReady = false;
-let mode = "idle", entTimer = null, entWatch = null, entErrors = 0;
+let mode = "idle", entTimer = null, entWatch = null, entErrors = 0, pausedAt = 0, warming = false;
 let front = 0, breakElapsed = 0, itemTimer = null, clinicWatch = null, clinicStartedAt = 0;
 
 /* ---------- clinic content ---------- */
@@ -106,7 +106,7 @@ function showSlide(src, done) {
 
 function startBreak() {
   clearTimeout(entTimer); clearTimeout(entWatch);
-  try { entPlayer && entPlayer.pauseVideo(); } catch (e) {}
+  try { if (entPlayer) { entPlayer.pauseVideo(); pausedAt = entPlayer.getCurrentTime() || 0; } } catch (e) {}
   if (RELOAD_HOURS && Date.now() - loadedAt > RELOAD_HOURS * 3600 * 1000) return location.reload();
   mode = "break"; breakElapsed = 0;
   nextBreakItem();
@@ -122,6 +122,7 @@ function nextBreakItem(skipped = 0) {
     showSlide(item.src, ok => {
       if (!ok) return nextBreakItem(skipped + 1);
       itemTimer = setTimeout(() => { breakElapsed += SECONDS_PER_SLIDE; nextBreakItem(); }, SECONDS_PER_SLIDE * 1000);
+      if (breakElapsed + SECONDS_PER_SLIDE >= BREAK_SECONDS) setTimeout(warmEntertainment, 2000);   // last slide: get the video ready
     });
   } else {
     if (!clinicReady) return nextBreakItem(skipped + 1);
@@ -155,6 +156,14 @@ function startEntertainment() {
   entTimer = setTimeout(startBreak, ENTERTAINMENT_MINUTES * 60 * 1000);
 }
 
+// During the last clinic slide, quietly restart the paused video behind the slide so it is buffered,
+// then hold it at the exact spot it paused. When the break ends it continues almost instantly.
+function warmEntertainment() {
+  if (!entReady || mode !== "break") return;
+  warming = true;
+  try { entPlayer.seekTo(pausedAt, true); entPlayer.playVideo(); } catch (e) { warming = false; }
+}
+
 function onEntState(e) {
   if (e.data === YT.PlayerState.CUED && !entReady) { entReady = true; return; }   // playlist loaded and ready to play
   if (e.data === YT.PlayerState.PLAYING) {
@@ -162,7 +171,10 @@ function onEntState(e) {
     clearTimeout(entWatch);
     captionsOn(entPlayer);
     if (mode === "ent") showOnly(entLayer);
-    else entPlayer.pauseVideo();   // a playlist auto-advanced during a break
+    else {
+      entPlayer.pauseVideo();      // warmed up (or a playlist auto-advanced) during a break: hold it
+      if (warming) { warming = false; entPlayer.seekTo(pausedAt, true); }
+    }
   }
 }
 
