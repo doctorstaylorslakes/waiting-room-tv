@@ -209,8 +209,13 @@ window.onYouTubeIframeAPIReady = function () {
   });
 };
 
-/* ---------- start: a clinic break first, then entertainment ---------- */
-loadSlides().then(startBreak);
+/* ---------- start: entertainment first, then cycle as usual ---------- */
+function startWhenReady(tries = 0) {
+  if (entReady) return startEntertainment();
+  if (tries >= 30) return startBreak();          // YouTube not ready after 15 seconds: start with clinic content
+  setTimeout(() => startWhenReady(tries + 1), 500);
+}
+loadSlides().then(() => startWhenReady());
 </script>
 </body>
 </html>
