@@ -72,6 +72,8 @@ const SECONDS_PER_SLIDE     = 15;   // how long each clinic image stays up
 const RELOAD_HOURS          = 2;    // reload now and then (picks up new uploads, clears memory on the TV player)
 const LOGO_ON_CLINIC_IMAGES = false; // corner logo over clinic images too (most already show the logo)
 const CAPTIONS              = true;  // show English captions on videos that have them
+const SOUND = true;              // play the videos' sound (false = always muted)
+const VOLUME = 40;               // 0–100 – the YouTube player's volume (adverts play at this same level); fine-tune with the TV's own volume
 
 /* ====================================================================== */
 
@@ -152,7 +154,7 @@ function nextBreakItem(skipped = 0) {
     if (!clinicReady) return nextBreakItem(skipped + 1);
     try { entPlayer && entPlayer.pauseVideo(); entPlaying = false; } catch (e) {}   // a clinic video takes the whole screen
     clinicPlayer.loadVideoById(item.id);
-    clinicPlayer.mute();
+    soundOn(clinicPlayer);
     clinicStartedAt = Date.now();
     clinicWatch = setTimeout(clinicVideoDone, 20000);    // didn't start: skip it
   }
@@ -176,7 +178,7 @@ function endBreak() {
 function startEntertainment() {
   if (!entReady) { mode = "break"; breakElapsed = 0; return nextBreakItem(); }  // no entertainment yet: keep showing clinic content
   mode = "ent";
-  entPlayer.mute();
+  soundOn(entPlayer);
   if (entPlaying) showOnly(entLayer);          // already playing in the small window: just grow it back
   else {
     entPlayer.playVideo();
@@ -253,7 +255,20 @@ function fitPlayers() {
 fitPlayers();
 addEventListener("resize", fitPlayers);
 
-const vars = { autoplay: 0, mute: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1,
+// Sound: TV players normally allow it. If this browser blocks sound until someone taps the screen,
+// play muted instead so the videos still run.
+let soundAllowed = true;
+try { const ac = new (window.AudioContext || window.webkitAudioContext)(); soundAllowed = ac.state === "running"; ac.close(); } catch (e) {}
+const withSound = SOUND && soundAllowed;
+function soundOn(p) {
+if (!p) return;
+try {
+if (!withSound) { p.mute(); return; }
+p.setVolume(VOLUME); p.unMute();
+} catch (e) {}
+}
+
+const vars = { autoplay: 0, mute: withSound ? 0 : 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1,
                cc_load_policy: CAPTIONS ? 1 : 0, cc_lang_pref: "en", hl: "en" };
 
 function captionsOn(p) {
@@ -284,7 +299,7 @@ window.onYouTubeIframeAPIReady = function () {
         else if (ENTERTAINMENT_VIDEOS.length) entPlayer.cuePlaylist(ENTERTAINMENT_VIDEOS);
         else return;
         entPlayer.setLoop(true);
-        entPlayer.mute();
+        soundOn(entPlayer);
         setTimeout(() => { entReady = true; }, 8000);   // safety net if YouTube never reports "cued"
       },
       onStateChange: onEntState,
