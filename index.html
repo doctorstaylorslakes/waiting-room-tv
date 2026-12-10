@@ -257,8 +257,18 @@ const vars = { autoplay: 0, mute: 1, controls: 0, rel: 0, modestbranding: 1, pla
                cc_load_policy: CAPTIONS ? 1 : 0, cc_lang_pref: "en", hl: "en" };
 
 function captionsOn(p) {
-  if (!CAPTIONS) return;
-  try { p.loadModule("captions"); p.setOption("captions", "track", { languageCode: "en" }); } catch (e) {}
+if (!CAPTIONS) return;
+const pick = () => {
+try {
+p.loadModule("captions");
+const list = p.getOption("captions", "tracklist") || [];
+// English captions: the uploader's own if there are any, otherwise YouTube's automatic ones
+const en = list.find(t => /^en/.test(t.languageCode) && t.kind !== "asr") || list.find(t => /^en/.test(t.languageCode));
+p.setOption("captions", "track", en || { languageCode: "en" });
+} catch (e) {}
+};
+pick();
+setTimeout(pick, 3000); // the caption list often loads a moment after the video starts
 }
 const tag = document.createElement("script");
 tag.src = "https://www.youtube.com/iframe_api";
