@@ -209,13 +209,14 @@ entReady = true; return;
     if (mode === "ent") showOnly(entLayer);
   } else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) {
     if (e.data === YT.PlayerState.PAUSED) entPlaying = false;
+    if (e.data === YT.PlayerState.ENDED) setTimeout(() => { if (showStopped()) advanceEnt(); }, 4000); // last video finished: start another playlist
   }
 }
 
 function onEntError() {
   // Video removed, private or not embeddable: move on to the next one in the playlist
   if (++entErrors > 25) return;
-  setTimeout(() => { try { entPlayer.nextVideo(); } catch (e) {} }, 1000);
+  setTimeout(() => { try { advanceEnt(); } catch (e) {} }, 1000);
 }
 
 function onClinicState(e) {
@@ -239,6 +240,39 @@ currentPlaylist = choices[Math.floor(Math.random() * choices.length)];
 try { localStorage.setItem("lastPlaylist", currentPlaylist); } catch (e) {}
 return currentPlaylist;
 }
+
+/* ---------- keep the show going ---------- */
+
+function showStopped() {
+try { const st = entPlayer.getPlayerState(); return st === YT.PlayerState.ENDED || st === YT.PlayerState.CUED; } catch (e) { return false; }
+}
+
+// Next video, or a new random playlist once this one has run out
+function advanceEnt() {
+try {
+const list = entPlayer.getPlaylist() || [], i = entPlayer.getPlaylistIndex();
+if (list.length && i < list.length - 1 && !showStopped()) return entPlayer.nextVideo();
+} catch (e) {}
+try {
+entPlayer.loadPlaylist({ listType: "playlist", list: pickPlaylist(), index: 0 });
+soundOn(entPlayer);
+setTimeout(() => { try { entPlayer.setShuffle(true); soundOn(entPlayer); } catch (e) {} }, 3000);
+} catch (e) {}
+}
+
+// Watchdog: every 15 s check the show is actually playing. Finished: move on straight away.
+// Stuck for 30 s: nudge it. Stuck for 60 s: skip to the next video or playlist.
+let stalledChecks = 0;
+setInterval(() => {
+if (!entPlayer || !entReady) return;
+try { if (clinicPlayer && [1, 3].includes(clinicPlayer.getPlayerState())) { stalledChecks = 0; return; } } catch (e) {} // a clinic video is on
+let st; try { st = entPlayer.getPlayerState(); } catch (e) { return; }
+if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) { stalledChecks = 0; return; }
+if (showStopped()) { stalledChecks = 0; return advanceEnt(); }
+stalledChecks++;
+if (stalledChecks === 2) { try { soundOn(entPlayer); entPlayer.playVideo(); } catch (e) {} }
+else if (stalledChecks >= 4) { stalledChecks = 0; advanceEnt(); }
+}, 15000);
 
 /* ---------- YouTube players ---------- */
 
@@ -317,7 +351,7 @@ window.onYouTubeIframeAPIReady = function () {
         if (ENTERTAINMENT_PLAYLISTS.length) entPlayer.cuePlaylist({ listType: "playlist", list: pickPlaylist() });
         else if (ENTERTAINMENT_VIDEOS.length) entPlayer.cuePlaylist(ENTERTAINMENT_VIDEOS);
         else return;
-        entPlayer.setLoop(true);
+        entPlayer.setLoop(false); // at the end of a playlist we pick a new one (see advanceEnt)
         soundOn(entPlayer);
         setTimeout(() => { entReady = true; }, 8000);   // safety net if YouTube never reports "cued"
       },
