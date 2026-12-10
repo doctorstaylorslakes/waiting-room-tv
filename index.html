@@ -37,6 +37,7 @@
 <div id="clinicLayer" class="layer"><div class="yt-box"><div id="clinicPlayer"></div></div></div>
 <img id="imgA" class="layer slide" alt="">
 <img id="imgB" class="layer slide" alt="">
+<div id="soundHint" style="position:fixed;left:2vw;bottom:3vh;z-index:20;padding:0.6vw 1vw;border-radius:0.6vw;background:rgba(0,0,0,0.6);color:#fff;font:600 1.1vw Arial,sans-serif;opacity:0;transition:opacity 0.5s">Sound blocked by the browser – click anywhere for sound</div>
 <div id="miniLabel">Now playing</div>
 <div id="logo"><img alt="Doctors Taylors Lakes" src="data:image/png;base64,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"></div>
 
@@ -182,6 +183,7 @@ function startEntertainment() {
   if (entPlaying) showOnly(entLayer);          // already playing in the small window: just grow it back
   else {
     entPlayer.playVideo();
+    checkSoundAllowed();
     entWatch = setTimeout(() => { if (mode === "ent" && !entPlaying) startBreak(); }, 20000);   // won't play: clinic content instead
   }
   entTimer = setTimeout(startBreak, ENTERTAINMENT_MINUTES * 60 * 1000);
@@ -255,20 +257,37 @@ function fitPlayers() {
 fitPlayers();
 addEventListener("resize", fitPlayers);
 
-// Sound: TV players normally allow it. If this browser blocks sound until someone taps the screen,
-// play muted instead so the videos still run.
-let soundAllowed = true;
-try { const ac = new (window.AudioContext || window.webkitAudioContext)(); soundAllowed = ac.state === "running"; ac.close(); } catch (e) {}
-const withSound = SOUND && soundAllowed;
+// Sound: try to play with sound. If the browser refuses sound until someone clicks the page, play muted
+// instead (so the video doesn't freeze) and turn the sound on at the first click, tap or key press.
+let soundBlocked = false, soundChecked = false;
 function soundOn(p) {
 if (!p) return;
 try {
-if (!withSound) { p.mute(); return; }
+if (!SOUND || soundBlocked) { p.mute(); return; }
 p.setVolume(VOLUME); p.unMute();
 } catch (e) {}
 }
+function checkSoundAllowed() {
+if (soundChecked || !SOUND) return;
+soundChecked = true;
+setTimeout(() => {
+try {
+const st = entPlayer.getPlayerState();
+if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
+soundBlocked = true; $("soundHint").style.opacity = 1;
+entPlayer.mute(); entPlayer.playVideo();
+}
+} catch (e) {}
+}, 4000);
+}
+function unblockSound() {
+if (!soundBlocked) return;
+soundBlocked = false; $("soundHint").style.opacity = 0;
+soundOn(entPlayer); soundOn(clinicPlayer);
+}
+["click", "keydown", "touchstart", "pointerdown"].forEach(ev => addEventListener(ev, unblockSound, true));
 
-const vars = { autoplay: 0, mute: withSound ? 0 : 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1,
+const vars = { autoplay: 0, mute: SOUND ? 0 : 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1,
                cc_load_policy: CAPTIONS ? 1 : 0, cc_lang_pref: "en", hl: "en" };
 
 function captionsOn(p) {
