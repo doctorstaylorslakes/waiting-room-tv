@@ -259,14 +259,14 @@ if (!newList && !onLastVideo() && !showStopped()) { try { return entPlayer.nextV
 if (switching) return;
 switching = true;
 let oldList = "";
-try { oldList = (entPlayer.getPlaylist() || []).join(); } catch (e) {}
+try { oldList = (entPlayer.getPlaylist() || []).slice().sort().join(); } catch (e) {} // sorted: shuffling changes the order
 const id = pickPlaylist();
 const load = tries => {
-try { entPlayer.setLoop(false); entPlayer.loadPlaylist({ listType: "playlist", list: id, index: 0 }); } catch (e) {}
+try { if (tries) entPlayer.stopVideo(); entPlayer.setLoop(false); entPlayer.loadPlaylist({ listType: "playlist", list: id, index: 0 }); } catch (e) {}
 setTimeout(() => {
 try {
-const now = (entPlayer.getPlaylist() || []).join();
-if ((!now || now === oldList) && tries < 3) return load(tries + 1);
+const now = (entPlayer.getPlaylist() || []).slice().sort().join();
+if ((!now || now === oldList) && tries < 5) return load(tries + 1); // not switched yet: try again
 soundOn(entPlayer);
 entPlayer.setShuffle(true);
 const st = entPlayer.getPlayerState();
