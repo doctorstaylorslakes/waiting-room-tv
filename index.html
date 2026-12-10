@@ -198,7 +198,7 @@ let n = 0;
 try { n = (entPlayer.getPlaylist() || []).length; } catch (err) {}
 if (n > 1) { entPlayer.cuePlaylist({ listType: "playlist", list: currentPlaylist, index: Math.floor(Math.random() * n) }); return; }
 }
-try { entPlayer.setShuffle(true); } catch (err) {}
+try { entPlayer.setLoop(false); entPlayer.setShuffle(true); } catch (err) {}
 entReady = true; return;
 }   // playlist loaded and ready to play
   if (e.data === YT.PlayerState.PLAYING) {
@@ -209,7 +209,7 @@ entReady = true; return;
     if (mode === "ent") showOnly(entLayer);
   } else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) {
     if (e.data === YT.PlayerState.PAUSED) entPlaying = false;
-    if (e.data === YT.PlayerState.ENDED) setTimeout(() => { if (showStopped()) advanceEnt(); }, 4000); // last video finished: start another playlist
+    if (e.data === YT.PlayerState.ENDED) { const last = onLastVideo(); setTimeout(() => { if (last || showStopped()) advanceEnt(true); }, 1500); } // last video finished: start another playlist
   }
 }
 
@@ -247,17 +247,35 @@ function showStopped() {
 try { const st = entPlayer.getPlayerState(); return st === YT.PlayerState.ENDED || st === YT.PlayerState.CUED; } catch (e) { return false; }
 }
 
-// Next video, or a new random playlist once this one has run out
-function advanceEnt() {
+function onLastVideo() {
+try { const list = entPlayer.getPlaylist() || []; return !list.length || entPlayer.getPlaylistIndex() >= list.length - 1; } catch (e) { return true; }
+}
+
+// Next video, or a new random playlist once this one has run out (newList = true: straight to a new playlist).
+// YouTube sometimes ignores a playlist change or loads it without starting, so check, retry and press play.
+let switching = false;
+function advanceEnt(newList) {
+if (!newList && !onLastVideo() && !showStopped()) { try { return entPlayer.nextVideo(); } catch (e) {} }
+if (switching) return;
+switching = true;
+let oldList = "";
+try { oldList = (entPlayer.getPlaylist() || []).join(); } catch (e) {}
+const id = pickPlaylist();
+const load = tries => {
+try { entPlayer.setLoop(false); entPlayer.loadPlaylist({ listType: "playlist", list: id, index: 0 }); } catch (e) {}
+setTimeout(() => {
 try {
-const list = entPlayer.getPlaylist() || [], i = entPlayer.getPlaylistIndex();
-if (list.length && i < list.length - 1 && !showStopped()) return entPlayer.nextVideo();
-} catch (e) {}
-try {
-entPlayer.loadPlaylist({ listType: "playlist", list: pickPlaylist(), index: 0 });
+const now = (entPlayer.getPlaylist() || []).join();
+if ((!now || now === oldList) && tries < 3) return load(tries + 1);
 soundOn(entPlayer);
-setTimeout(() => { try { entPlayer.setShuffle(true); soundOn(entPlayer); } catch (e) {} }, 3000);
+entPlayer.setShuffle(true);
+const st = entPlayer.getPlayerState();
+if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) entPlayer.playVideo();
 } catch (e) {}
+switching = false;
+}, 4000);
+};
+load(0);
 }
 
 // Watchdog: every 15 s check the show is actually playing. Finished: move on straight away.
@@ -268,7 +286,7 @@ if (!entPlayer || !entReady) return;
 try { if (clinicPlayer && [1, 3].includes(clinicPlayer.getPlayerState())) { stalledChecks = 0; return; } } catch (e) {} // a clinic video is on
 let st; try { st = entPlayer.getPlayerState(); } catch (e) { return; }
 if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) { stalledChecks = 0; return; }
-if (showStopped()) { stalledChecks = 0; return advanceEnt(); }
+if (showStopped()) { stalledChecks = 0; return advanceEnt(true); }
 stalledChecks++;
 if (stalledChecks === 2) { try { soundOn(entPlayer); entPlayer.playVideo(); } catch (e) {} }
 else if (stalledChecks >= 4) { stalledChecks = 0; advanceEnt(); }
