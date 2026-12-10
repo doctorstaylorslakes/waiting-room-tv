@@ -43,11 +43,18 @@
 <script>
 /* ======================= SETTINGS – edit these ======================= */
 
-// ENTERTAINMENT: a YouTube playlist ID (the part after "list=" in the playlist link).
-// Add or remove videos in that playlist on YouTube – no need to change anything here.
-const ENTERTAINMENT_PLAYLIST = "PLXwRwm25kruQ";
+// ENTERTAINMENT: YouTube playlist IDs (the part after "list=" in the playlist link).
+// One playlist plays at a time, shuffled; each time the page reloads (see RELOAD_HOURS) it moves on to the next one.
+// Add or remove lines to change what plays. Earlier health playlist: "PLXwRwm25kruQ"
+const ENTERTAINMENT_PLAYLISTS = [
+  "PLivjPDlt6ApR1Hvwqwy8a_LgAAKA58VYE", // National Geographic – Wildest Animal Moments (short clips)
+  "PLivjPDlt6ApSSjzqabbLVswjjxK-8vz7F", // National Geographic – Secrets of the Penguins (short clips)
+  "PLO5vu3rPnp4Y",                      // National Geographic – Forces of Nature: tornadoes, tsunamis, volcanoes
+  "PLivjPDlt6ApQ0ZmwS8pIkvZfyRRyYO17C", // National Geographic – All About Sharks
+  "PLT4SoDEMP33Y",                      // National Geographic – Lost Cities, Deep Seas & Extreme Frontiers
+];
 
-// Used only if the playlist above is empty: individual YouTube video IDs (the part after "watch?v=").
+// Used only if the playlist list above is empty: individual YouTube video IDs (the part after "watch?v=").
 const ENTERTAINMENT_VIDEOS = [
   "aqz-KE-bpKQ",   // Big Buck Bunny (Blender Foundation) – test video
 ];
@@ -178,7 +185,7 @@ function startEntertainment() {
 }
 
 function onEntState(e) {
-  if (e.data === YT.PlayerState.CUED && !entReady) { entReady = true; return; }   // playlist loaded and ready to play
+  if (e.data === YT.PlayerState.CUED && !entReady) { try { entPlayer.setShuffle(true); } catch (err) {} entReady = true; return; }   // playlist loaded and ready to play
   if (e.data === YT.PlayerState.PLAYING) {
     entErrors = 0;
     clearTimeout(entWatch);
@@ -204,6 +211,12 @@ function onClinicState(e) {
   } else if (e.data === YT.PlayerState.ENDED) {
     clinicVideoDone();
   }
+}
+
+// Pick the playlist for this stretch: moves to the next one every RELOAD_HOURS, so each reload shows something new
+function pickPlaylist() {
+const slot = Math.floor(Date.now() / (Math.max(RELOAD_HOURS, 1) * 3600 * 1000));
+return ENTERTAINMENT_PLAYLISTS[slot % ENTERTAINMENT_PLAYLISTS.length];
 }
 
 /* ---------- YouTube players ---------- */
@@ -240,7 +253,7 @@ window.onYouTubeIframeAPIReady = function () {
     playerVars: vars,
     events: {
       onReady: () => {
-        if (ENTERTAINMENT_PLAYLIST) entPlayer.cuePlaylist({ listType: "playlist", list: ENTERTAINMENT_PLAYLIST });
+        if (ENTERTAINMENT_PLAYLISTS.length) entPlayer.cuePlaylist({ listType: "playlist", list: pickPlaylist() });
         else if (ENTERTAINMENT_VIDEOS.length) entPlayer.cuePlaylist(ENTERTAINMENT_VIDEOS);
         else return;
         entPlayer.setLoop(true);
