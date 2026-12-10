@@ -44,7 +44,8 @@
 /* ======================= SETTINGS – edit these ======================= */
 
 // ENTERTAINMENT: YouTube playlist IDs (the part after "list=" in the playlist link).
-// One playlist plays at a time, shuffled; each time the page reloads (see RELOAD_HOURS) it moves on to the next one.
+// Each time the page starts (every morning, and at each RELOAD_HOURS refresh) it picks a random playlist
+// (never the same one twice in a row), starts at a random video and plays the rest shuffled.
 // Add or remove lines to change what plays. Earlier health playlist: "PLXwRwm25kruQ"
 const ENTERTAINMENT_PLAYLISTS = [
   "PLivjPDlt6ApR1Hvwqwy8a_LgAAKA58VYE", // National Geographic – Wildest Animal Moments (short clips)
@@ -185,7 +186,17 @@ function startEntertainment() {
 }
 
 function onEntState(e) {
-  if (e.data === YT.PlayerState.CUED && !entReady) { try { entPlayer.setShuffle(true); } catch (err) {} entReady = true; return; }   // playlist loaded and ready to play
+  if (e.data === YT.PlayerState.CUED && !entReady) {
+// First time the playlist is ready: jump to a random video in it, then shuffle the rest
+if (!entRandomised && currentPlaylist) {
+entRandomised = true;
+let n = 0;
+try { n = (entPlayer.getPlaylist() || []).length; } catch (err) {}
+if (n > 1) { entPlayer.cuePlaylist({ listType: "playlist", list: currentPlaylist, index: Math.floor(Math.random() * n) }); return; }
+}
+try { entPlayer.setShuffle(true); } catch (err) {}
+entReady = true; return;
+}   // playlist loaded and ready to play
   if (e.data === YT.PlayerState.PLAYING) {
     entErrors = 0;
     clearTimeout(entWatch);
@@ -213,10 +224,16 @@ function onClinicState(e) {
   }
 }
 
-// Pick the playlist for this stretch: moves to the next one every RELOAD_HOURS, so each reload shows something new
+// Pick a random playlist, avoiding the one played last time (remembered on the TV player when it allows it)
+let currentPlaylist = null, entRandomised = false;
 function pickPlaylist() {
-const slot = Math.floor(Date.now() / (Math.max(RELOAD_HOURS, 1) * 3600 * 1000));
-return ENTERTAINMENT_PLAYLISTS[slot % ENTERTAINMENT_PLAYLISTS.length];
+const lists = ENTERTAINMENT_PLAYLISTS;
+let last = null;
+try { last = localStorage.getItem("lastPlaylist"); } catch (e) {}
+const choices = lists.length > 1 ? lists.filter(l => l !== last) : lists;
+currentPlaylist = choices[Math.floor(Math.random() * choices.length)];
+try { localStorage.setItem("lastPlaylist", currentPlaylist); } catch (e) {}
+return currentPlaylist;
 }
 
 /* ---------- YouTube players ---------- */
