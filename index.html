@@ -428,13 +428,14 @@ try { const list = entPlayer.getPlaylist() || []; return !list.length || entPlay
 // Next video, or a new random playlist once this one has run out (newList = true: straight to a new playlist).
 // YouTube sometimes ignores a playlist change or loads it without starting, so check, retry and press play.
 let switching = false;
-function advanceEnt(newList) {
+function advanceEnt(newList, chosenId) {
 if (!newList && !onLastVideo() && !showStopped()) { try { return entPlayer.nextVideo(); } catch (e) {} }
 if (switching) return;
 switching = true;
 let oldList = "";
 try { oldList = (entPlayer.getPlaylist() || []).slice().sort().join(); } catch (e) {} // sorted: shuffling changes the order
-const id = pickPlaylist();
+const id = chosenId || pickPlaylist();
+if (chosenId) { currentPlaylist = chosenId; try { localStorage.setItem("lastPlaylist", chosenId); } catch (e) {} } // picked on the remote
 const load = tries => {
 try { if (tries) entPlayer.stopVideo(); entPlayer.setLoop(false); entPlayer.loadPlaylist({ listType: "playlist", list: id, index: 0 }); } catch (e) {}
 setTimeout(() => {
@@ -570,6 +571,37 @@ function startWhenReady(tries = 0) {
   setTimeout(() => startWhenReady(tries + 1), 500);
 }
 loadSlides().then(() => startWhenReady());
+/* ---------- remote control (the remote page sends commands here) ---------- */
+// Commands come through ntfy.sh on this channel. If you change it, change it in the remote page too.
+const REMOTE_CHANNEL = "dtl-tv-17q0lnl5coz01s";
+
+function sendStatus() {
+let title = "", st = -1, muted = null;
+try { title = entPlayer.getVideoData().title; st = entPlayer.getPlayerState(); muted = entPlayer.isMuted(); } catch (e) {}
+const body = JSON.stringify({ title, playlist: currentPlaylist, mode: mode === "break" ? "Clinic break" : "Show", playing: st === 1, muted });
+fetch("https://ntfy.sh/" + REMOTE_CHANNEL + "-status", { method: "POST", body }).catch(() => {});
+}
+
+function runRemote(c) {
+if (!c || !c.cmd) return;
+if (c.cmd === "skip") advanceEnt(false); // next video (or a new playlist after the last one)
+else if (c.cmd === "next") advanceEnt(true); // a new random playlist
+else if (c.cmd === "playlist" && c.id) advanceEnt(true, c.id); // a chosen playlist
+else if (c.cmd === "break") { if (mode === "ent") startBreak(); } // clinic break now
+else if (c.cmd === "show") { // end the clinic break early
+if (mode === "break") { clearTimeout(itemTimer); clearTimeout(clinicWatch); try { clinicPlayer && clinicPlayer.stopVideo(); } catch (e) {} endBreak(); }
+}
+else if (c.cmd === "reload") return location.reload();
+setTimeout(sendStatus, c.cmd === "status" ? 0 : 6000); // tell the remote what's on now
+}
+
+if (REMOTE_CHANNEL && window.EventSource) {
+// One quiet connection that waits for commands; it reconnects by itself if the internet drops
+const remote = new EventSource("https://ntfy.sh/" + REMOTE_CHANNEL + "/sse");
+remote.onmessage = e => {
+try { const m = JSON.parse(e.data); if (m.event === "message") runRemote(JSON.parse(m.message)); } catch (err) {}
+};
+}
 </script>
 </body>
 </html>
