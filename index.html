@@ -412,7 +412,7 @@ nTopic = (nTopic + 1) % nTopics.length; nCard = 0;
 if (now - nOnStart >= NOTICE_ON_SECONDS * 1000) { nState = "off"; nOffUntil = now + NOTICE_OFF_SECONDS * 1000; hideNotice(); return; }
 }
 showNoticeCard();
-}, 250);
+}, 1000); // checks once a second
 addEventListener("resize", () => { if (nState === "on") placeNotice(); });
 
 /* ---------- keep the show going ---------- */
