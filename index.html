@@ -30,6 +30,22 @@
   #miniLabel { position: fixed; left: 73vw; width: 25vw; top: calc(37.5vh + 25vh + 1.5vh); text-align: center; z-index: 4;
                font: 600 1.15vw/1.3 Arial, sans-serif; color: #fff; opacity: 0; transition: opacity 0.8s ease; }
   body.mini #miniLabel { opacity: 0.9; }
+/* Notice panel: slides out from behind the corner logo during full-screen entertainment */
+#notice { position: fixed; z-index: 9; width: 46vw; display: flex; align-items: center; box-sizing: border-box;
+  padding: 0 2.4vw 0 1.4vw; background: rgba(27,47,110,0.95); color: #fff; border-radius: 0.9vw 0 0 0.9vw;
+  clip-path: inset(0 0 0 100%); transition: clip-path 0.9s ease; }
+#notice.show { clip-path: inset(0 0 0 0); }
+#notice .nbar { flex: none; align-self: stretch; width: 0.3vw; margin: 1vw 1.1vw 1vw 0; border-radius: 0.2vw; background: #2E8C96; }
+#notice .ntext { flex: 1; min-width: 0; }
+#notice .nroll { position: relative; overflow: hidden; perspective: 30vw; }
+#notice .ntag { height: 1.4vw; margin-bottom: 0.25vw; }
+#notice .nmsg { height: 2.3vw; }
+#notice .card { position: absolute; left: 0; right: 0; top: 0; white-space: nowrap; transform-origin: 50% 50%;
+  transition: transform 0.7s cubic-bezier(.3,.7,.3,1), opacity 0.7s ease; }
+#notice .card.enter { transform: translateY(100%) rotateX(-90deg); opacity: 0; }
+#notice .card.leave { transform: translateY(-100%) rotateX(90deg); opacity: 0; }
+#notice .ntag .card { font: 700 0.95vw/1.4vw Arial, sans-serif; letter-spacing: 0.12vw; color: #8fd6dc; text-transform: uppercase; }
+#notice .nmsg .card { font-family: Arial, sans-serif; font-weight: 600; font-size: 1.5vw; line-height: 2.3vw; }
 </style>
 </head>
 <body>
@@ -38,6 +54,7 @@
 <img id="imgA" class="layer slide" alt="">
 <img id="imgB" class="layer slide" alt="">
 <div id="soundHint" style="position:fixed;left:2vw;bottom:3vh;z-index:20;padding:0.6vw 1vw;border-radius:0.6vw;background:rgba(0,0,0,0.6);color:#fff;font:600 1.1vw Arial,sans-serif;opacity:0;transition:opacity 0.5s">Sound blocked by the browser – click anywhere for sound</div>
+<div id="notice"><div class="nbar"></div><div class="ntext"><div id="noticeTag" class="nroll ntag"></div><div id="noticeMsg" class="nroll nmsg"></div></div></div>
 <div id="miniLabel">Now playing</div>
 <div id="logo"><img alt="Doctors Taylors Lakes" src="data:image/png;base64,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"></div>
 
@@ -76,6 +93,60 @@ const CAPTIONS              = true;  // show English captions on videos that hav
 const SOUND = true;              // play the videos' sound (false = always muted)
 const VOLUME = 40;               // 0–100 – the YouTube player's volume (adverts play at this same level); fine-tune with the TV's own volume
 
+// NOTICE PANEL: short notices that slide out beside the corner logo while the show is full screen.
+// Each line below is one card (keep them short). Cards roll over every NOTICE_CARD_SECONDS. The panel stays out
+// for at least NOTICE_ON_SECONDS, always finishing the topic it is on, then hides for NOTICE_OFF_SECONDS.
+// A card can be { text: "...", until: "2026-12-25" } to stop showing after that date; a topic can have from/until too.
+const NOTICES_ON = true;
+const NOTICE_ON_SECONDS = 30;
+const NOTICE_OFF_SECONDS = 30;
+const NOTICE_CARD_SECONDS = 7;
+const NOTICES = [
+  { tag: "Opening hours", cards: [
+    "Open Monday to Friday, 8am – 6pm",
+    "Saturday 8:30am – 3pm · Closed Sunday",
+    "Book on HotDoc or call 03 9390 2400",
+  ]},
+  { tag: "Christmas & New Year", from: "2026-12-01", until: "2027-01-01", cards: [
+    { text: "Closed Christmas Day, Friday 25 December", until: "2026-12-25" },
+    { text: "Boxing Day, Sat 26 Dec: open 9:30am – 3pm", until: "2026-12-26" },
+    { text: "Monday 28 December: open 9am – 3pm", until: "2026-12-28" },
+    { text: "Closed New Year's Day, Friday 1 January", until: "2027-01-01" },
+  ]},
+  { tag: "Our doctors", doctors: true }, // cards made from DOCTORS below, starting with today's doctors
+  { tag: "Vaccines", cards: [
+    "Free childhood vaccines on the National Immunisation Program",
+    "Missed a dose? Ask about catch-up vaccines",
+    "Flu vaccines available – ask our team",
+    "Travelling? Ask about travel vaccines",
+  ]},
+  { tag: "Allied health team", cards: [
+    "Leeanne Azzopardi – Dietitian",
+    "Dylan de Cruze – Podiatrist",
+    "Dr Max Prinzi – Osteopath",
+    "Kusal Goonewardena – Principal Physiotherapist",
+    "Om Satija, Simin He & Owen Zhi – Physiotherapists",
+    "Lemonia Kollaras – Psychologist",
+    "Ask at reception to book with our allied health team",
+  ]},
+  { tag: "Procedures", cards: [
+    "Skin checks and skin lesion removal",
+    "Wound care, stitches and dressings",
+    "IUD and Implanon procedures",
+    "Ear syringing – please phone to book",
+  ]},
+];
+// Doctors' working days: 1 = Mon, 2 = Tue, 3 = Wed, 4 = Thu, 5 = Fri, 6 = Sat
+const DOCTORS = [
+  { name: "Dr Sara Liyanapathirana", short: "Dr Sara", days: [1, 2, 4, 5, 6] },
+  { name: "Dr Yasmanthi Weththasinghe (Dr Yas)", short: "Dr Yas", days: [1, 2, 3, 5, 6] },
+  { name: "Dr Cristina Simu", short: "Dr Simu", days: [1, 2, 4, 6] },
+  { name: "Dr Laksiri Karunathilaka", short: "Dr Laksiri", days: [1, 2, 3, 4, 5] },
+  { name: "Dr Fahmi Uduma (Dr Fam)", short: "Dr Fam", days: [2, 4, 5, 6] },
+  { name: "Dr Fowmia Fahmi (Dr Mia)", short: "Dr Mia", days: [3, 4, 6] },
+  { name: "Dr Rushani Menikpura", short: "Dr Rushani", days: [3, 5] },
+];
+
 /* ====================================================================== */
 
 const GITHUB_REPO = "doctorstaylorslakes/waiting-room-tv";
@@ -89,6 +160,7 @@ const loadedAt = Date.now();
 
 let pool = [], poolIndex = 0;                  // clinic items, shared across breaks so each break carries on
 let entPlayer = null, clinicPlayer = null, entReady = false, clinicReady = false;
+let entEndsAt = 0;
 let mode = "idle", entTimer = null, entWatch = null, entErrors = 0, entPlaying = false;
 let front = 0, breakElapsed = 0, itemTimer = null, clinicWatch = null, clinicStartedAt = 0;
 
@@ -186,7 +258,8 @@ function startEntertainment() {
     checkSoundAllowed();
     entWatch = setTimeout(() => { if (mode === "ent" && !entPlaying) startBreak(); }, 20000);   // won't play: clinic content instead
   }
-  entTimer = setTimeout(startBreak, ENTERTAINMENT_MINUTES * 60 * 1000);
+  entEndsAt = Date.now() + ENTERTAINMENT_MINUTES * 60 * 1000; // used by the notice panel
+entTimer = setTimeout(startBreak, ENTERTAINMENT_MINUTES * 60 * 1000);
 }
 
 function onEntState(e) {
@@ -240,6 +313,107 @@ currentPlaylist = choices[Math.floor(Math.random() * choices.length)];
 try { localStorage.setItem("lastPlaylist", currentPlaylist); } catch (e) {}
 return currentPlaylist;
 }
+
+/* ---------- notice panel ---------- */
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function joinAnd(list) { return list.length > 1 ? list.slice(0, -1).join(", ") + " & " + list[list.length - 1] : (list[0] || ""); }
+function dayList(days) {
+const key = days.slice().sort().join();
+if (key === "1,2,3,4,5") return "Mon – Fri";
+if (key === "1,2,3,4,5,6") return "Mon – Sat";
+return joinAnd(days.slice().sort().map(d => DAY_NAMES[d]));
+}
+function todayISO() {
+const d = new Date(), p = n => String(n).padStart(2, "0");
+return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function noticeTopics() {
+const iso = todayISO(), today = new Date().getDay();
+return NOTICES.filter(t => (!t.from || iso >= t.from) && (!t.until || iso <= t.until)).map(t => {
+let cards;
+if (t.doctors) {
+const inToday = DOCTORS.filter(d => d.days.includes(today)).map(d => d.short);
+cards = (inToday.length ? ["Today: " + joinAnd(inToday)] : []).concat(DOCTORS.map(d => d.name + " · " + dayList(d.days)));
+} else {
+cards = (t.cards || []).filter(c => typeof c === "string" || !c.until || iso <= c.until).map(c => typeof c === "string" ? c : c.text);
+}
+return { tag: t.tag, cards };
+}).filter(t => t.cards.length);
+}
+
+const noticeEl = $("notice"), noticeTag = $("noticeTag"), noticeMsg = $("noticeMsg");
+let nState = "off", nOffUntil = Date.now() + 20000, nOnStart = 0, nNextAt = 0, nTopics = [], nCard = 0;
+let nTopic = Math.floor(Math.random() * NOTICES.length); // start on a random topic each day
+
+// Roll a new line into a box: the old one rolls up and away, the new one rolls in from below
+function rollText(box, text, fit) {
+const old = box.querySelector(".card:not(.leave)");
+if (old && old.textContent === text) return;
+const el = document.createElement("div");
+el.className = "card enter";
+el.textContent = text;
+box.appendChild(el);
+if (fit) { // shrink long lines a little so they fit on one line
+let fs = 1.5;
+while (el.scrollWidth > box.clientWidth && fs > 0.9) { fs -= 0.05; el.style.fontSize = fs + "vw"; }
+}
+void el.offsetWidth;
+el.classList.remove("enter");
+if (old) { old.classList.add("leave"); setTimeout(() => old.remove(), 800); }
+}
+
+function placeNotice() { // line the panel up with the logo, tucked slightly behind it
+const r = $("logo").getBoundingClientRect();
+noticeEl.style.top = r.top + "px";
+noticeEl.style.height = r.height + "px";
+noticeEl.style.right = (innerWidth - r.left - innerWidth * 0.01) + "px";
+}
+function showNoticeCard() {
+const t = nTopics[nTopic];
+rollText(noticeTag, t.tag);
+rollText(noticeMsg, t.cards[nCard], true);
+nNextAt = Date.now() + NOTICE_CARD_SECONDS * 1000;
+}
+function hideNotice() {
+noticeEl.classList.remove("show");
+setTimeout(() => { if (nState === "off") { noticeTag.innerHTML = ""; noticeMsg.innerHTML = ""; } }, 1000);
+}
+// How long the next showing will take: whole topics, until at least NOTICE_ON_SECONDS
+function plannedSeconds() {
+let secs = 0, i = nTopic, n = 0;
+while (secs < NOTICE_ON_SECONDS && n < nTopics.length) { secs += nTopics[i % nTopics.length].cards.length * NOTICE_CARD_SECONDS; i++; n++; }
+return secs;
+}
+
+setInterval(() => {
+if (!NOTICES_ON) return;
+const now = Date.now();
+const fullScreenShow = mode === "ent" && entPlaying && !document.body.classList.contains("mini");
+if (!fullScreenShow) {
+if (nState === "on") { nState = "off"; hideNotice(); }
+nOffUntil = Math.max(nOffUntil, now + 20000); // wait 20 s after the show is back full screen
+return;
+}
+if (nState === "off") {
+if (now < nOffUntil) return;
+nTopics = noticeTopics();
+if (!nTopics.length) return;
+nTopic = nTopic % nTopics.length;
+if (now + plannedSeconds() * 1000 + 3000 > entEndsAt) return; // not enough time before the next clinic break
+nState = "on"; nOnStart = now; nCard = 0;
+placeNotice(); showNoticeCard(); noticeEl.classList.add("show");
+return;
+}
+if (now < nNextAt) return;
+nCard++;
+if (nCard >= nTopics[nTopic].cards.length) { // topic finished
+nTopic = (nTopic + 1) % nTopics.length; nCard = 0;
+if (now - nOnStart >= NOTICE_ON_SECONDS * 1000) { nState = "off"; nOffUntil = now + NOTICE_OFF_SECONDS * 1000; hideNotice(); return; }
+}
+showNoticeCard();
+}, 250);
+addEventListener("resize", () => { if (nState === "on") placeNotice(); });
 
 /* ---------- keep the show going ---------- */
 
