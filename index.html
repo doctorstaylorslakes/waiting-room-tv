@@ -61,17 +61,24 @@
 <script>
 /* ======================= SETTINGS – edit these ======================= */
 
-// ENTERTAINMENT: YouTube playlist IDs (the part after "list=" in the playlist link).
-// Each time the page starts (every morning, and at each RELOAD_HOURS refresh) it picks a random playlist
-// (never the same one twice in a row), starts at a random video and plays the rest shuffled.
+// ENTERTAINMENT: YouTube playlists (id = the part after "list=" in the playlist link; name and note show on the remote).
+// No repeats: every playlist plays once, in random order, before any playlist comes round again; and inside a
+// playlist every video plays once, in random order, before that playlist counts as finished. The TV player remembers
+// where it is, so a refresh or restart carries on with the same playlist.
 // Add or remove lines to change what plays. Earlier health playlist: "PLXwRwm25kruQ"
 const ENTERTAINMENT_PLAYLISTS = [
-  "PLivjPDlt6ApR1Hvwqwy8a_LgAAKA58VYE", // National Geographic – Wildest Animal Moments (short clips)
-  "PLivjPDlt6ApSSjzqabbLVswjjxK-8vz7F", // National Geographic – Secrets of the Penguins (short clips)
-  "PLO5vu3rPnp4Y",                      // National Geographic – Forces of Nature: tornadoes, tsunamis, volcanoes
-  "PLivjPDlt6ApQ0ZmwS8pIkvZfyRRyYO17C", // National Geographic – All About Sharks
-  "PLT4SoDEMP33Y",                      // National Geographic – Lost Cities, Deep Seas & Extreme Frontiers
+  { id: "PLivjPDlt6ApR1Hvwqwy8a_LgAAKA58VYE", name: "Wildest Animal Moments", note: "National Geographic · short clips" },
+  { id: "PLivjPDlt6ApSSjzqabbLVswjjxK-8vz7F", name: "Secrets of the Penguins", note: "National Geographic · mostly short clips" },
+  { id: "PLO5vu3rPnp4Y", name: "Forces of Nature", note: "National Geographic · tornadoes, tsunamis, volcanoes" },
+  { id: "PLivjPDlt6ApQ0ZmwS8pIkvZfyRRyYO17C", name: "All About Sharks", note: "National Geographic · full episodes" },
+  { id: "PLT4SoDEMP33Y", name: "Lost Cities, Deep Seas & Extreme Frontiers", note: "National Geographic · full episodes" },
+  { id: "PLivjPDlt6ApQpHCvVSjHJ0rXoT4TJ0ZXh", name: "Drain the Oceans", note: "National Geographic · full episodes" },
+  { id: "PLivjPDlt6ApSOhb8t9h3hlkyY5lyI07Zn", name: "Lost Treasures of Egypt", note: "National Geographic · full episodes" },
+  { id: "PLvTEs22d66dk_uocheuh675R32yZPj1Gz", name: "Disasters at Sea – Season 1", note: "Disasters At Sea · full episodes" },
+  { id: "PLvTEs22d66dl1Wd5NF_QCVS-BVZOShgSg", name: "Disasters at Sea – Season 2", note: "Disasters At Sea · full episodes" },
+  { id: "PLvTEs22d66dlPStmssaQfASAwbNPBlkxG", name: "Disasters at Sea – Season 3", note: "Disasters At Sea · full episodes" },
 ];
+const PLAYLIST_IDS = ENTERTAINMENT_PLAYLISTS.map(p => p.id || p);
 
 // Used only if the playlist list above is empty: individual YouTube video IDs (the part after "watch?v=").
 const ENTERTAINMENT_VIDEOS = [
@@ -264,14 +271,15 @@ entTimer = setTimeout(startBreak, ENTERTAINMENT_MINUTES * 60 * 1000);
 
 function onEntState(e) {
   if (e.data === YT.PlayerState.CUED && !entReady) {
-// First time the playlist is ready: jump to a random video in it, then shuffle the rest
+// First time the playlist is ready: jump to a random video in it that hasn't played yet
 if (!entRandomised && currentPlaylist) {
 entRandomised = true;
-let n = 0;
-try { n = (entPlayer.getPlaylist() || []).length; } catch (err) {}
-if (n > 1) { entPlayer.cuePlaylist({ listType: "playlist", list: currentPlaylist, index: Math.floor(Math.random() * n) }); return; }
+let left = unplayedIndexes();
+if (!left.length) { delete rot.played[currentPlaylist]; saveRot(); left = unplayedIndexes(); }
+const i = left[Math.floor(Math.random() * left.length)];
+if (i > 0) { entPlayer.cuePlaylist({ listType: "playlist", list: currentPlaylist, index: i }); return; }
 }
-try { entPlayer.setLoop(false); entPlayer.setShuffle(true); } catch (err) {}
+try { entPlayer.setLoop(false); entPlayer.setShuffle(false); } catch (err) {}
 entReady = true; return;
 }   // playlist loaded and ready to play
   if (e.data === YT.PlayerState.PLAYING) {
@@ -280,16 +288,21 @@ entReady = true; return;
     captionsOn(entPlayer);
     entPlaying = true;
     if (mode === "ent") showOnly(entLayer);
+    const vid = curVideoId();
+    // Already played in this playlist (e.g. YouTube moved on by itself): go to one that hasn't
+    if (!switching && vid && playedHere().includes(vid) && unplayedIndexes().length) return playNextUnplayed();
+    clearTimeout(markTimer);
+    markTimer = setTimeout(() => { if (curVideoId() === vid) markPlayed(vid); }, 30000); // counts as played after 30 s
   } else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) {
     if (e.data === YT.PlayerState.PAUSED) entPlaying = false;
-    if (e.data === YT.PlayerState.ENDED) { const last = onLastVideo(); setTimeout(() => { if (last || showStopped()) advanceEnt(true); }, 1500); } // last video finished: start another playlist
+    if (e.data === YT.PlayerState.ENDED) { markPlayed(curVideoId()); setTimeout(() => { if (!switching) playNextUnplayed(); }, 500); } // next: a random unplayed video, or the next playlist
   }
 }
 
 function onEntError() {
   // Video removed, private or not embeddable: move on to the next one in the playlist
   if (++entErrors > 25) return;
-  setTimeout(() => { try { advanceEnt(); } catch (e) {} }, 1000);
+  setTimeout(() => { try { skipCurrent(); } catch (e) {} }, 1000);
 }
 
 function onClinicState(e) {
@@ -302,16 +315,63 @@ function onClinicState(e) {
   }
 }
 
-// Pick a random playlist, avoiding the one played last time (remembered on the TV player when it allows it)
-let currentPlaylist = null, entRandomised = false;
-function pickPlaylist() {
-const lists = ENTERTAINMENT_PLAYLISTS;
-let last = null;
-try { last = localStorage.getItem("lastPlaylist"); } catch (e) {}
-const choices = lists.length > 1 ? lists.filter(l => l !== last) : lists;
+/* ---------- no-repeat rotation ---------- */
+// Remembered on the TV player: which playlists have had their turn this round, the playlist now playing,
+// and which videos of each playlist have played. (If the player can't store it, it lasts until the next refresh.)
+let rot = { round: [], current: null, played: {} };
+try { rot = Object.assign(rot, JSON.parse(localStorage.getItem("tvRotation") || "{}")); } catch (e) {}
+function saveRot() { try { localStorage.setItem("tvRotation", JSON.stringify(rot)); } catch (e) {} }
+let currentPlaylist = null, entRandomised = false, markTimer = null;
+
+// moveOn = false: carry on with the unfinished playlist. Otherwise a random playlist that hasn't had its turn this round.
+function pickPlaylist(moveOn) {
+const ids = PLAYLIST_IDS;
+if (!moveOn && rot.current && ids.includes(rot.current)) return (currentPlaylist = rot.current);
+rot.round = (rot.round || []).filter(id => ids.includes(id));
+let choices = ids.filter(id => !rot.round.includes(id) && id !== rot.current);
+if (!choices.length) { // every playlist has had its turn: start a new round
+rot.round = [];
+choices = ids.filter(id => id !== rot.current);
+if (!choices.length) choices = ids;
+}
 currentPlaylist = choices[Math.floor(Math.random() * choices.length)];
-try { localStorage.setItem("lastPlaylist", currentPlaylist); } catch (e) {}
+rot.current = currentPlaylist;
+rot.round.push(currentPlaylist);
+saveRot();
 return currentPlaylist;
+}
+function choosePlaylist(id) { // picked on the remote: counts as its turn this round
+currentPlaylist = id; rot.current = id;
+rot.round = (rot.round || []).filter(x => x !== id).concat(id);
+saveRot();
+}
+function curVideoId() { try { return entPlayer.getVideoData().video_id || null; } catch (e) { return null; } }
+function playedHere() { return (rot.played[currentPlaylist] = rot.played[currentPlaylist] || []); }
+function markPlayed(vid) {
+if (!vid || !currentPlaylist) return;
+const p = playedHere();
+if (!p.includes(vid)) { p.push(vid); saveRot(); }
+}
+function unplayedIndexes() {
+let list = [];
+try { list = entPlayer.getPlaylist() || []; } catch (e) {}
+const p = playedHere();
+return list.map((vid, i) => (p.includes(vid) ? -1 : i)).filter(i => i >= 0);
+}
+// Next: a random video from this playlist that hasn't played; when none are left the playlist is finished
+function playNextUnplayed() {
+const left = unplayedIndexes();
+if (!left.length) {
+let n = 0;
+try { n = (entPlayer.getPlaylist() || []).length; } catch (e) {}
+if (n) { delete rot.played[currentPlaylist]; rot.current = null; saveRot(); } // finished: start fresh next time round
+return advanceEnt(true);
+}
+try { entPlayer.playVideoAt(left[Math.floor(Math.random() * left.length)]); } catch (e) {}
+}
+function skipCurrent() { // skipped or can't play: count it as played and move on
+markPlayed(curVideoId());
+playNextUnplayed();
 }
 
 /* ---------- notice panel ---------- */
@@ -429,13 +489,13 @@ try { const list = entPlayer.getPlaylist() || []; return !list.length || entPlay
 // YouTube sometimes ignores a playlist change or loads it without starting, so check, retry and press play.
 let switching = false;
 function advanceEnt(newList, chosenId) {
-if (!newList && !onLastVideo() && !showStopped()) { try { return entPlayer.nextVideo(); } catch (e) {} }
+if (!newList) return skipCurrent();
 if (switching) return;
 switching = true;
 let oldList = "";
 try { oldList = (entPlayer.getPlaylist() || []).slice().sort().join(); } catch (e) {} // sorted: shuffling changes the order
-const id = chosenId || pickPlaylist();
-if (chosenId) { currentPlaylist = chosenId; try { localStorage.setItem("lastPlaylist", chosenId); } catch (e) {} } // picked on the remote
+let id;
+if (chosenId) { choosePlaylist(chosenId); id = chosenId; } else id = pickPlaylist(true);
 const load = tries => {
 try { if (tries) entPlayer.stopVideo(); entPlayer.setLoop(false); entPlayer.loadPlaylist({ listType: "playlist", list: id, index: 0 }); } catch (e) {}
 setTimeout(() => {
@@ -443,9 +503,14 @@ try {
 const now = (entPlayer.getPlaylist() || []).slice().sort().join();
 if ((!now || now === oldList) && tries < 5) return load(tries + 1); // not switched yet: try again
 soundOn(entPlayer);
-entPlayer.setShuffle(true);
+entPlayer.setShuffle(false);
+// start on a random video that hasn't played yet
+let left = unplayedIndexes();
+if (!left.length) { delete rot.played[currentPlaylist]; saveRot(); left = unplayedIndexes(); }
+const i = left[Math.floor(Math.random() * left.length)];
 const st = entPlayer.getPlayerState();
-if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) entPlayer.playVideo();
+if (i !== undefined && i !== entPlayer.getPlaylistIndex()) entPlayer.playVideoAt(i);
+else if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) entPlayer.playVideo();
 } catch (e) {}
 switching = false;
 }, 4000);
@@ -461,10 +526,10 @@ if (!entPlayer || !entReady) return;
 try { if (clinicPlayer && [1, 3].includes(clinicPlayer.getPlayerState())) { stalledChecks = 0; return; } } catch (e) {} // a clinic video is on
 let st; try { st = entPlayer.getPlayerState(); } catch (e) { return; }
 if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) { stalledChecks = 0; return; }
-if (showStopped()) { stalledChecks = 0; return advanceEnt(true); }
+if (showStopped()) { stalledChecks = 0; return playNextUnplayed(); }
 stalledChecks++;
 if (stalledChecks === 2) { try { soundOn(entPlayer); entPlayer.playVideo(); } catch (e) {} }
-else if (stalledChecks >= 4) { stalledChecks = 0; advanceEnt(); }
+else if (stalledChecks >= 4) { stalledChecks = 0; skipCurrent(); }
 }, 15000);
 
 /* ---------- YouTube players ---------- */
@@ -578,14 +643,17 @@ const REMOTE_CHANNEL = "dtl-tv-17q0lnl5coz01s";
 function sendStatus() {
 let title = "", st = -1, muted = null;
 try { title = entPlayer.getVideoData().title; st = entPlayer.getPlayerState(); muted = entPlayer.isMuted(); } catch (e) {}
-const body = JSON.stringify({ title, playlist: currentPlaylist, mode: mode === "break" ? "Clinic break" : "Show", playing: st === 1, muted });
+let total = 0; try { total = (entPlayer.getPlaylist() || []).length; } catch (e) {}
+const body = JSON.stringify({ title, playlist: currentPlaylist, mode: mode === "break" ? "Clinic break" : "Show", playing: st === 1, muted,
+  left: unplayedIndexes().length, total, round: (rot.round || []).length, lists: PLAYLIST_IDS.length,
+  playlists: ENTERTAINMENT_PLAYLISTS.map(p => ({ id: p.id, name: p.name, note: p.note })) });
 fetch("https://ntfy.sh/" + REMOTE_CHANNEL + "-status", { method: "POST", body }).catch(() => {});
 }
 
 function runRemote(c) {
 if (!c || !c.cmd) return;
-if (c.cmd === "skip") advanceEnt(false); // next video (or a new playlist after the last one)
-else if (c.cmd === "next") advanceEnt(true); // a new random playlist
+if (c.cmd === "skip") skipCurrent(); // next unplayed video (or the next playlist when this one is finished)
+else if (c.cmd === "next") advanceEnt(true); // the next playlist (this one keeps its place for its next turn)
 else if (c.cmd === "playlist" && c.id) advanceEnt(true, c.id); // a chosen playlist
 else if (c.cmd === "break") { if (mode === "ent") startBreak(); } // clinic break now
 else if (c.cmd === "show") { // end the clinic break early
