@@ -659,6 +659,10 @@ else if (c.cmd === "break") { if (mode === "ent") startBreak(); } // clinic brea
 else if (c.cmd === "show") { // end the clinic break early
 if (mode === "break") { clearTimeout(itemTimer); clearTimeout(clinicWatch); try { clinicPlayer && clinicPlayer.stopVideo(); } catch (e) {} endBreak(); }
 }
+else if (c.cmd === "reset") { // forget the watch history: a fresh round starts with what is playing now
+rot = { round: currentPlaylist ? [currentPlaylist] : [], current: currentPlaylist, played: {} };
+saveRot();
+}
 else if (c.cmd === "reload") return location.reload();
 setTimeout(sendStatus, c.cmd === "status" ? 0 : 6000); // tell the remote what's on now
 }
