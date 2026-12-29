@@ -102,7 +102,6 @@ const LOGO_ON_CLINIC_IMAGES = false; // corner logo over clinic images too (most
 const CAPTIONS              = true;  // show English captions on videos that have them
 const SOUND = true;              // play the videos' sound (false = always muted)
 const VOLUME = 40;               // 0–100 – the YouTube player's volume (adverts play at this same level); fine-tune with the TV's own volume
-const LINK_REFRESH_MINUTES = 8; // linked video files: reload the player this often (and when it starts dropping frames) to clear its memory; 0 = off
 
 // NOTICE PANEL: short notices that slide out beside the corner logo while the show is full screen.
 // Each line below is one card (keep them short). Cards roll over every NOTICE_CARD_SECONDS. The panel stays out
@@ -737,7 +736,6 @@ if (switching) queuedSwitch = go; else go();
 if (mode === "ent") showOnly(entLayer);
 clearTimeout(linkWatch);
 linkWatch = setTimeout(() => { if (linkMode === p && !linkSeen) endLink(true); }, p.type === "file" ? 120000 : 45000);   // didn't start: back to the show
-linkRefreshAt = Date.now() + LINK_REFRESH_MINUTES * 60000; linkQuietUntil = Date.now() + 30000; linkDropped = 0; linkFrames = 0;
 }
 
 function stopLinkFile() {
@@ -771,43 +769,8 @@ clearTimeout(entWatch);
 if (mode === "ent") showOnly(entLayer);
 });
 linkVideo.addEventListener("ended", () => { if (linkMode && linkMode.type === "file") endLink(); });
-
-// Long or large files: the TV's player keeps more and more of the file in memory and starts to lag.
-// Every LINK_REFRESH_MINUTES (or sooner if it drops lots of frames) reload it and carry on from the same spot.
-// This frees that memory; it costs a pause of a second or two.
-let linkRefreshAt = 0, linkQuietUntil = 0, linkDropped = 0, linkFrames = 0, linkRefreshing = false;
-function refreshLinkFile() {
-const src = linkVideo.getAttribute("src");
-if (!src || linkRefreshing) return;
-linkRefreshing = true;
-const t = linkVideo.currentTime || 0;
-linkRefreshAt = Date.now() + LINK_REFRESH_MINUTES * 60000;
-linkQuietUntil = Date.now() + 30000;
-linkDropped = 0; linkFrames = 0;
-linkVideo.removeAttribute("src"); linkVideo.load();   // releases what the player has buffered
-linkVideo.src = src;
-linkVideo.addEventListener("loadedmetadata", () => {
-try { linkVideo.currentTime = t; } catch (e) {}
-if (mode === "ent") linkVideo.play().catch(() => {});
-linkRefreshing = false;
-}, { once: true });
-setTimeout(() => { linkRefreshing = false; }, 30000);
-}
-setInterval(() => {
-if (!LINK_REFRESH_MINUTES || !(linkMode && linkMode.type === "file") || !linkSeen || linkVideo.paused || linkRefreshing) return;
-const now = Date.now();
-if (now < linkQuietUntil) return;
-let lagging = false;
-try {
-const q = linkVideo.getVideoPlaybackQuality();
-const d = q.droppedVideoFrames - linkDropped, f = q.totalVideoFrames - linkFrames;
-linkDropped = q.droppedVideoFrames; linkFrames = q.totalVideoFrames;
-lagging = f > 60 && d / f > 0.2;   // more than 1 in 5 frames dropped over the last 10 s
-} catch (e) {}
-if (lagging || now > linkRefreshAt) refreshLinkFile();
-}, 10000);
 linkVideo.addEventListener("error", () => {
-if (linkRefreshing || !(linkMode && linkMode.type === "file" && linkVideo.getAttribute("src"))) return;   // (a refresh reload is not an error)
+if (!(linkMode && linkMode.type === "file" && linkVideo.getAttribute("src"))) return;
 if (linkSeen && !linkRetried) { // it was playing: try once more from the same spot before giving up
 linkRetried = true;
 const t = linkVideo.currentTime || 0, src = linkVideo.getAttribute("src");
