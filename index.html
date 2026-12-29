@@ -506,21 +506,32 @@ try { const list = entPlayer.getPlaylist() || []; return !list.length || entPlay
 
 // Next video, or a new random playlist once this one has run out (newList = true: straight to a new playlist).
 // YouTube sometimes ignores a playlist change or loads it without starting, so check, retry and press play.
-let switching = false;
-function advanceEnt(newList, chosenId) {
-if (!newList) return skipCurrent();
-if (switching) return;
+let switching = false, queuedSwitch = null;
+// Load a YouTube playlist and check it really arrived (YouTube sometimes ignores or delays a change).
+// Only one change at a time: a change asked for meanwhile waits its turn, so a late arrival can't overwrite it.
+function loadListChecked(id, done) {
 switching = true;
 let oldList = "";
 try { oldList = (entPlayer.getPlaylist() || []).slice().sort().join(); } catch (e) {} // sorted: shuffling changes the order
-let id;
-if (chosenId) { choosePlaylist(chosenId); id = chosenId; } else id = pickPlaylist(true);
 const load = tries => {
 try { if (tries) entPlayer.stopVideo(); entPlayer.setLoop(false); entPlayer.loadPlaylist({ listType: "playlist", list: id, index: 0 }); } catch (e) {}
 setTimeout(() => {
-try {
-const now = (entPlayer.getPlaylist() || []).slice().sort().join();
+const now = (() => { try { return (entPlayer.getPlaylist() || []).slice().sort().join(); } catch (e) { return ""; } })();
 if ((!now || now === oldList) && tries < 5) return load(tries + 1); // not switched yet: try again
+try { done(); } catch (e) {}
+switching = false;
+if (queuedSwitch) { const q = queuedSwitch; queuedSwitch = null; q(); }
+}, 4000);
+};
+load(0);
+}
+
+function advanceEnt(newList, chosenId) {
+if (!newList) return skipCurrent();
+if (switching) { queuedSwitch = () => advanceEnt(newList, chosenId); return; } // after the change in progress
+let id;
+if (chosenId) { choosePlaylist(chosenId); id = chosenId; } else id = pickPlaylist(true);
+loadListChecked(id, () => {
 soundOn(entPlayer);
 entPlayer.setShuffle(false);
 // start on a random video that hasn't played yet
@@ -530,11 +541,7 @@ const i = left[Math.floor(Math.random() * left.length)];
 const st = entPlayer.getPlayerState();
 if (i !== undefined && i !== entPlayer.getPlaylistIndex()) entPlayer.playVideoAt(i);
 else if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) entPlayer.playVideo();
-} catch (e) {}
-switching = false;
-}, 4000);
-};
-load(0);
+});
 }
 
 // Watchdog: every 15 s check the show is actually playing. Finished: move on straight away.
@@ -702,9 +709,16 @@ linkVideo.src = p.url;
 linkVideo.play().catch(() => { linkVideo.muted = true; linkVideo.play().catch(() => {}); });   // sound blocked: play muted
 } else {
 try { entPlayer.setLoop(false); entPlayer.setShuffle(false); } catch (e) {}
-if (p.type === "yt") entPlayer.loadVideoById(p.id);
-else entPlayer.loadPlaylist({ listType: "playlist", list: p.list, index: 0 });
+const go = () => {
+if (linkMode !== p) return;   // replaced or stopped meanwhile
+if (p.type === "yt") { entPlayer.loadVideoById(p.id); soundOn(entPlayer); }
+else loadListChecked(p.list, () => {
 soundOn(entPlayer);
+const st = entPlayer.getPlayerState();
+if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) entPlayer.playVideo();
+});
+};
+if (switching) queuedSwitch = go; else go();
 }
 if (mode === "ent") showOnly(entLayer);
 clearTimeout(linkWatch);
