@@ -299,6 +299,7 @@ entReady = true; return;
     captionsOn(entPlayer);
     entPlaying = true;
     if (mode === "ent") showOnly(entLayer);
+    if (linkMode && linkMode.type === "file") { try { entPlayer.stopVideo(); } catch (e) {} return; }   // never two videos at once while a file plays
     if (linkMode) { linkSeen = true; return; }   // a link from the remote: not part of the rotation
     const vid = curVideoId();
     if (vid === lastPlayingVid) return;   // the same video carrying on after buffering or a pause
@@ -594,13 +595,21 @@ if (soundChecked || !SOUND) return;
 soundChecked = true;
 setTimeout(() => {
 try {
+if (linkMode && linkMode.type === "file") { soundChecked = false; return; }   // YouTube is stopped on purpose: check another time
 const st = entPlayer.getPlayerState();
-if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
-soundBlocked = true; $("soundHint").style.opacity = 1;
+if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) return;   // playing with sound: fine
+// Not playing yet: try muted. Only if muted works was sound the problem (a slow start is not "sound blocked").
 entPlayer.mute(); entPlayer.playVideo();
-}
+setTimeout(() => {
+try {
+if (linkMode && linkMode.type === "file") return;
+const st2 = entPlayer.getPlayerState();
+if (st2 === YT.PlayerState.PLAYING || st2 === YT.PlayerState.BUFFERING) { soundBlocked = true; $("soundHint").style.opacity = 1; }
+else soundOn(entPlayer);   // not a sound problem: keep the sound on
 } catch (e) {}
-}, 4000);
+}, 5000);
+} catch (e) {}
+}, 8000);
 }
 function unblockSound() {
 if (!soundBlocked) return;
