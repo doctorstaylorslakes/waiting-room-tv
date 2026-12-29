@@ -745,7 +745,8 @@ clearTimeout(linkWatch);
 linkResult = failed ? "failed" : "done";
 if (was.type === "file") {
 stopLinkFile();
-try { soundOn(entPlayer); entPlayer.seekTo(linkResumeAt, true); entPlayer.playVideo(); } catch (e) {}   // the show carries on where it stopped
+try { soundOn(entPlayer); entPlayer.playVideo(); } catch (e) {}
+setTimeout(() => { try { if (!linkMode && linkResumeAt > 5) entPlayer.seekTo(linkResumeAt, true); } catch (e) {} }, 2000);   // the show carries on where it stopped
 } else {
 advanceEnt(true, currentPlaylist || null);   // reload the playlist it was on, at an unplayed video
 }
