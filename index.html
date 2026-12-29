@@ -198,7 +198,7 @@ async function loadSlides() {
 
 // Show one layer. During a break, a clinic image is shown next to the still-playing show (small window).
 function showOnly(layer) {
-  const mini = mode === "break" && entReady && imgs.includes(layer);   // the show stays in the small window even while buffering
+  const mini = mode === "break" && entReady && imgs.includes(layer) && !(linkMode && linkMode.type === "file");   // the show stays in the small window even while buffering
   document.body.classList.toggle("mini", mini);
   [clinicLayer, ...imgs].forEach(l => l.classList.toggle("show", l === layer));
   entLayer.classList.toggle("show", layer === entLayer || mini);
@@ -222,7 +222,8 @@ function showSlide(src, done) {
 
 function startBreak() {
   clearTimeout(entTimer); clearTimeout(entWatch);   // the show keeps playing (small window) during the break
-  if (RELOAD_HOURS && Date.now() - loadedAt > RELOAD_HOURS * 3600 * 1000) return location.reload();
+  if (!linkMode && RELOAD_HOURS && Date.now() - loadedAt > RELOAD_HOURS * 3600 * 1000) return location.reload();
+  if (linkMode && linkMode.type === "file") { linkVideo.pause(); entPlaying = false; }   // a linked video file waits during the break (too heavy to shrink on this TV)
   mode = "break"; breakElapsed = 0;
   nextBreakItem();
 }
@@ -300,7 +301,9 @@ entReady = true; return;
     if (mode === "ent") showOnly(entLayer);
     if (linkMode) { linkSeen = true; return; }   // a link from the remote: not part of the rotation
     const vid = curVideoId();
-    // Already played in this playlist (e.g. YouTube moved on by itself): go to one that hasn't
+    if (vid === lastPlayingVid) return;   // the same video carrying on after buffering or a pause
+    lastPlayingVid = vid;
+    // A new video that already played in this playlist (e.g. YouTube moved on by itself): go to one that hasn't
     if (!switching && vid && playedHere().includes(vid) && unplayedIndexes().length) return playNextUnplayed();
     clearTimeout(markTimer);
     markTimer = setTimeout(() => { if (curVideoId() === vid) markPlayed(vid); }, 30000); // counts as played after 30 s
@@ -674,7 +677,7 @@ let remoteClient = null;
 // YouTube video or playlist links play in the show's player; https video files (MP4/WebM) play in #linkVideo.
 // One link at a time. When it ends (or fails, or is stopped) the show carries on with its playlist.
 const linkVideo = $("linkVideo");
-let linkMode = null, linkSeen = false, linkWatch = null, linkResult = "";
+let linkMode = null, linkSeen = false, linkWatch = null, linkResult = "", linkResumeAt = 0, linkRetried = false, lastPlayingVid = null;
 
 function parseLink(url) {
 let u;
@@ -701,7 +704,8 @@ stopLinkFile();
 linkMode = p; linkSeen = false; linkResult = "";
 clearTimeout(markTimer);
 if (p.type === "file") {
-try { entPlayer.pauseVideo(); } catch (e) {}
+try { linkResumeAt = entPlayer.getCurrentTime() || 0; entPlayer.stopVideo(); } catch (e) {}   // stop (not pause) frees the TV's memory for the file
+linkRetried = false;   // the show video stays "current", so it resumes (not skips) afterwards
 linkVideo.style.display = "block";
 linkVideo.volume = Math.max(0, Math.min(1, VOLUME / 100));
 linkVideo.muted = !SOUND || soundBlocked;
@@ -722,7 +726,7 @@ if (switching) queuedSwitch = go; else go();
 }
 if (mode === "ent") showOnly(entLayer);
 clearTimeout(linkWatch);
-linkWatch = setTimeout(() => { if (linkMode === p && !linkSeen) endLink(true); }, 45000);   // didn't start: back to the show
+linkWatch = setTimeout(() => { if (linkMode === p && !linkSeen) endLink(true); }, p.type === "file" ? 120000 : 45000);   // didn't start: back to the show
 }
 
 function stopLinkFile() {
@@ -741,7 +745,7 @@ clearTimeout(linkWatch);
 linkResult = failed ? "failed" : "done";
 if (was.type === "file") {
 stopLinkFile();
-try { soundOn(entPlayer); entPlayer.playVideo(); } catch (e) {}   // the show carries on where it paused
+try { soundOn(entPlayer); entPlayer.seekTo(linkResumeAt, true); entPlayer.playVideo(); } catch (e) {}   // the show carries on where it stopped
 } else {
 advanceEnt(true, currentPlaylist || null);   // reload the playlist it was on, at an unplayed video
 }
@@ -755,7 +759,18 @@ clearTimeout(entWatch);
 if (mode === "ent") showOnly(entLayer);
 });
 linkVideo.addEventListener("ended", () => { if (linkMode && linkMode.type === "file") endLink(); });
-linkVideo.addEventListener("error", () => { if (linkMode && linkMode.type === "file" && linkVideo.getAttribute("src")) endLink(true); });
+linkVideo.addEventListener("error", () => {
+if (!(linkMode && linkMode.type === "file" && linkVideo.getAttribute("src"))) return;
+if (linkSeen && !linkRetried) { // it was playing: try once more from the same spot before giving up
+linkRetried = true;
+const t = linkVideo.currentTime || 0, src = linkVideo.getAttribute("src");
+linkVideo.removeAttribute("src"); linkVideo.load();
+linkVideo.src = src;
+linkVideo.addEventListener("loadedmetadata", () => { try { linkVideo.currentTime = t; } catch (e) {} if (mode === "ent") linkVideo.play().catch(() => {}); }, { once: true });
+return;
+}
+endLink(true);
+});
 
 function sendStatus() {
 let title = "", st = -1, muted = null;
