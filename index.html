@@ -46,10 +46,12 @@
 #notice .card.leave { transform: translateY(-100%); opacity: 0; }
 #notice .ntag .card { font: 700 0.95vw/1.4vw Arial, sans-serif; letter-spacing: 0.12vw; color: #8fd6dc; text-transform: uppercase; }
 #notice .nmsg .card { font-family: Arial, sans-serif; font-weight: 600; font-size: 1.5vw; line-height: 2.3vw; }
+/* Video file played from a link on the remote: fills the show layer, above the YouTube player */
+#linkVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: none; }
 </style>
 </head>
 <body>
-<div id="entLayer" class="layer"><div class="yt-box"><div id="entPlayer"></div></div></div>
+<div id="entLayer" class="layer"><div class="yt-box"><div id="entPlayer"></div></div><video id="linkVideo" playsinline preload="auto"></video></div>
 <div id="clinicLayer" class="layer"><div class="yt-box"><div id="clinicPlayer"></div></div></div>
 <img id="imgA" class="layer slide" alt="">
 <img id="imgB" class="layer slide" alt="">
@@ -238,7 +240,7 @@ function nextBreakItem(skipped = 0) {
     });
   } else {
     if (!clinicReady) return nextBreakItem(skipped + 1);
-    try { entPlayer && entPlayer.pauseVideo(); entPlaying = false; } catch (e) {}   // a clinic video takes the whole screen
+    try { entPlayer && entPlayer.pauseVideo(); linkVideo.pause(); entPlaying = false; } catch (e) {}   // a clinic video takes the whole screen
     clinicPlayer.loadVideoById(item.id);
     soundOn(clinicPlayer);
     clinicStartedAt = Date.now();
@@ -249,7 +251,7 @@ function nextBreakItem(skipped = 0) {
 function clinicVideoDone() {
   clearTimeout(clinicWatch);
   try { clinicPlayer.stopVideo(); } catch (e) {}
-  try { if (entReady) entPlayer.playVideo(); } catch (e) {}   // bring the show back for the next slide
+  try { if (linkMode && linkMode.type === "file") linkVideo.play().catch(() => {}); else if (entReady) entPlayer.playVideo(); } catch (e) {}   // bring the show back for the next slide
   breakElapsed += Math.max(1, (Date.now() - clinicStartedAt) / 1000);
   nextBreakItem();
 }
@@ -268,7 +270,8 @@ function startEntertainment() {
   soundOn(entPlayer);
   if (entPlaying) showOnly(entLayer);          // already playing in the small window: just grow it back
   else {
-    entPlayer.playVideo();
+    if (linkMode && linkMode.type === "file") linkVideo.play().catch(() => {});   // a linked video file is on
+    else entPlayer.playVideo();
     checkSoundAllowed();
     entWatch = setTimeout(() => { if (mode === "ent" && !entPlaying) startBreak(); }, 20000);   // won't play: clinic content instead
   }
@@ -295,6 +298,7 @@ entReady = true; return;
     captionsOn(entPlayer);
     entPlaying = true;
     if (mode === "ent") showOnly(entLayer);
+    if (linkMode) { linkSeen = true; return; }   // a link from the remote: not part of the rotation
     const vid = curVideoId();
     // Already played in this playlist (e.g. YouTube moved on by itself): go to one that hasn't
     if (!switching && vid && playedHere().includes(vid) && unplayedIndexes().length) return playNextUnplayed();
@@ -355,7 +359,7 @@ saveRot();
 function curVideoId() { try { return entPlayer.getVideoData().video_id || null; } catch (e) { return null; } }
 function playedHere() { return (rot.played[currentPlaylist] = rot.played[currentPlaylist] || []); }
 function markPlayed(vid) {
-if (!vid || !currentPlaylist) return;
+if (!vid || !currentPlaylist || linkMode) return;
 const p = playedHere();
 if (!p.includes(vid)) { p.push(vid); saveRot(); }
 }
@@ -367,6 +371,10 @@ return list.map((vid, i) => (p.includes(vid) ? -1 : i)).filter(i => i >= 0);
 }
 // Next: a random video from this playlist that hasn't played; when none are left the playlist is finished
 function playNextUnplayed() {
+if (linkMode) { // a link from the remote has finished (a linked playlist only once its last video is done)
+if (linkMode.type === "ytlist" && !onLastVideo() && !showStopped()) return;
+return endLink();
+}
 const left = unplayedIndexes();
 if (!left.length) {
 let n = 0;
@@ -377,6 +385,10 @@ return advanceEnt(true);
 try { entPlayer.playVideoAt(left[Math.floor(Math.random() * left.length)]); } catch (e) {}
 }
 function skipCurrent() { // skipped or can't play: count it as played and move on
+if (linkMode) { // skipping a link: next video of a linked playlist, otherwise back to the show
+if (linkMode.type === "ytlist" && !onLastVideo()) { try { entPlayer.nextVideo(); } catch (e) {} return; }
+return endLink();
+}
 markPlayed(curVideoId());
 playNextUnplayed();
 }
@@ -530,6 +542,7 @@ load(0);
 let stalledChecks = 0;
 setInterval(() => {
 if (!entPlayer || !entReady) return;
+if (linkMode && linkMode.type === "file") { stalledChecks = 0; return; } // a linked video file looks after itself
 try { if (clinicPlayer && [1, 3].includes(clinicPlayer.getPlayerState())) { stalledChecks = 0; return; } } catch (e) {} // a clinic video is on
 let st; try { st = entPlayer.getPlayerState(); } catch (e) { return; }
 if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) { stalledChecks = 0; return; }
@@ -650,21 +663,105 @@ const REMOTE_CHANNEL = "dtl-tv-17q0lnl5coz01s";
 const REMOTE_BROKER = "wss://broker.hivemq.com:8884/mqtt";
 let remoteClient = null;
 
+/* ---------- play a link sent from the remote ---------- */
+// YouTube video or playlist links play in the show's player; https video files (MP4/WebM) play in #linkVideo.
+// One link at a time. When it ends (or fails, or is stopped) the show carries on with its playlist.
+const linkVideo = $("linkVideo");
+let linkMode = null, linkSeen = false, linkWatch = null, linkResult = "";
+
+function parseLink(url) {
+let u;
+try { u = new URL(String(url || "").trim()); } catch (e) { return null; }
+if (u.protocol !== "https:") return null;   // the TV page is https, so plain http links can't play
+const host = u.hostname.replace(/^(www\.|m\.|music\.)/, "");
+if (host === "youtube.com" || host === "youtube-nocookie.com" || host === "youtu.be") {
+const parts = u.pathname.split("/").filter(Boolean);
+let id = u.searchParams.get("v");
+if (!id && host === "youtu.be") id = parts[0];
+if (!id && ["shorts", "embed", "live"].includes(parts[0])) id = parts[1];
+if (id && /^[\w-]{11}$/.test(id)) return { type: "yt", id };
+const list = u.searchParams.get("list");
+if (list) return { type: "ytlist", list };
+return null;
+}
+return { type: "file", url: u.href, name: decodeURIComponent(u.pathname.split("/").pop() || "video") };
+}
+
+function startLink(url) {
+const p = parseLink(url);
+if (!p) { linkResult = "bad"; return; }
+stopLinkFile();
+linkMode = p; linkSeen = false; linkResult = "";
+clearTimeout(markTimer);
+if (p.type === "file") {
+try { entPlayer.pauseVideo(); } catch (e) {}
+linkVideo.style.display = "block";
+linkVideo.volume = Math.max(0, Math.min(1, VOLUME / 100));
+linkVideo.muted = !SOUND || soundBlocked;
+linkVideo.src = p.url;
+linkVideo.play().catch(() => { linkVideo.muted = true; linkVideo.play().catch(() => {}); });   // sound blocked: play muted
+} else {
+try { entPlayer.setLoop(false); entPlayer.setShuffle(false); } catch (e) {}
+if (p.type === "yt") entPlayer.loadVideoById(p.id);
+else entPlayer.loadPlaylist({ listType: "playlist", list: p.list, index: 0 });
+soundOn(entPlayer);
+}
+if (mode === "ent") showOnly(entLayer);
+clearTimeout(linkWatch);
+linkWatch = setTimeout(() => { if (linkMode === p && !linkSeen) endLink(true); }, 45000);   // didn't start: back to the show
+}
+
+function stopLinkFile() {
+if (linkVideo.style.display !== "block") return;
+linkVideo.pause();
+linkVideo.removeAttribute("src");
+linkVideo.load();
+linkVideo.style.display = "none";
+}
+
+function endLink(failed) {
+if (!linkMode) return;
+const was = linkMode;
+linkMode = null;
+clearTimeout(linkWatch);
+linkResult = failed ? "failed" : "done";
+if (was.type === "file") {
+stopLinkFile();
+try { soundOn(entPlayer); entPlayer.playVideo(); } catch (e) {}   // the show carries on where it paused
+} else {
+advanceEnt(true, currentPlaylist || null);   // reload the playlist it was on, at an unplayed video
+}
+setTimeout(sendStatus, 6000);
+}
+
+linkVideo.addEventListener("playing", () => {
+if (!linkMode) return;
+linkSeen = true; entPlaying = true;
+clearTimeout(entWatch);
+if (mode === "ent") showOnly(entLayer);
+});
+linkVideo.addEventListener("ended", () => { if (linkMode && linkMode.type === "file") endLink(); });
+linkVideo.addEventListener("error", () => { if (linkMode && linkMode.type === "file" && linkVideo.getAttribute("src")) endLink(true); });
+
 function sendStatus() {
 let title = "", st = -1, muted = null;
 try { title = entPlayer.getVideoData().title; st = entPlayer.getPlayerState(); muted = entPlayer.isMuted(); } catch (e) {}
+if (linkMode && linkMode.type === "file") { title = linkMode.name; st = linkVideo.paused ? 2 : 1; muted = linkVideo.muted; }
+if (linkMode) title = "Your link: " + (title || "loading…");
 let total = 0; try { total = (entPlayer.getPlaylist() || []).length; } catch (e) {}
 const body = JSON.stringify({ title, playlist: currentPlaylist, mode: mode === "break" ? "Clinic break" : "Show", playing: st === 1, muted,
-  left: unplayedIndexes().length, total, round: (rot.round || []).length, lists: PLAYLIST_IDS.length,
+  link: !!linkMode, linkResult, left: linkMode ? 0 : unplayedIndexes().length, total: linkMode ? 0 : total, round: (rot.round || []).length, lists: PLAYLIST_IDS.length,
   playlists: ENTERTAINMENT_PLAYLISTS.map(p => ({ id: p.id, name: p.name, note: p.note })) });
 try { if (remoteClient && remoteClient.connected) remoteClient.publish(REMOTE_CHANNEL + "/status", body, { qos: 1 }); } catch (e) {}
 }
 
 function runRemote(c) {
 if (!c || !c.cmd) return;
-if (c.cmd === "skip") skipCurrent(); // next unplayed video (or the next playlist when this one is finished)
-else if (c.cmd === "next") advanceEnt(true); // the next playlist (this one keeps its place for its next turn)
-else if (c.cmd === "playlist" && c.id) advanceEnt(true, c.id); // a chosen playlist
+if (c.cmd === "play" && c.url) startLink(c.url); // play a link (YouTube video/playlist or https video file)
+else if (c.cmd === "stoplink") endLink(); // stop the link: back to the show
+else if (c.cmd === "skip") skipCurrent(); // next unplayed video (or the next playlist when this one is finished)
+else if (c.cmd === "next") { if (linkMode) { stopLinkFile(); linkMode = null; } advanceEnt(true); } // the next playlist (this one keeps its place for its next turn)
+else if (c.cmd === "playlist" && c.id) { if (linkMode) { stopLinkFile(); linkMode = null; } advanceEnt(true, c.id); } // a chosen playlist
 else if (c.cmd === "break") { if (mode === "ent") startBreak(); } // clinic break now
 else if (c.cmd === "show") { // end the clinic break early
 if (mode === "break") { clearTimeout(itemTimer); clearTimeout(clinicWatch); try { clinicPlayer && clinicPlayer.stopVideo(); } catch (e) {} endBreak(); }
@@ -674,7 +771,8 @@ rot = { round: currentPlaylist ? [currentPlaylist] : [], current: currentPlaylis
 saveRot();
 }
 else if (c.cmd === "reload") return location.reload();
-setTimeout(sendStatus, c.cmd === "status" ? 0 : 6000); // tell the remote what's on now
+if (c.cmd !== "status") linkResult = c.cmd === "play" ? linkResult : "";
+setTimeout(sendStatus, c.cmd === "status" ? 0 : c.cmd === "play" ? 9000 : 6000); // tell the remote what's on now
 }
 
 if (REMOTE_CHANNEL && window.mqtt) {
