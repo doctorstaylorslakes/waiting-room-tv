@@ -82,8 +82,8 @@ const ENTERTAINMENT_PLAYLISTS = [
   { id: "PLvTEs22d66dlPStmssaQfASAwbNPBlkxG", name: "Disasters at Sea – Season 3", note: "Disasters At Sea · full episodes" },
   { id: "PLiXVS8S6-YAU9Idf0Vi3H_XwH41_n_MAi", name: "Dangerous Flights", note: "Mayday: Air Disaster · full episodes" },
 ];
-// Long videos: anything longer than LONG_VIDEO_MINUTES moves on (like a normal video end) after CUT_LONG_AT_MINUTES.
-// Counted by the video's own clock, so a restart part-way through doesn't reset it.
+// Long videos: anything longer than LONG_VIDEO_MINUTES plays in parts of CUT_LONG_AT_MINUTES, then moves on like a
+// normal video end. The spot is remembered: next time that video comes round it carries on from there, until it ends.
 const LONG_VIDEO_MINUTES  = 60;
 const CUT_LONG_AT_MINUTES = 30;
 const PLAYLIST_IDS = ENTERTAINMENT_PLAYLISTS.map(p => p.id || p);
@@ -316,7 +316,7 @@ const pos = rot.pos;
 let list = []; try { list = entPlayer.getPlaylist() || []; } catch (err) {}
 const at = pos && pos.list === currentPlaylist && pos.vid ? list.indexOf(pos.vid) : -1;
 if (at >= 0) {
-resumeVid = pos.vid; resumeAt = +pos.t || 0;
+resumeVid = pos.vid; resumeAt = +pos.t || 0; resumeSeg = +pos.seg || 0;
 if (at > 0) { entPlayer.cuePlaylist({ listType: "playlist", list: currentPlaylist, index: at }); return; }
 } else {
 let left = unplayedIndexes();
@@ -341,10 +341,17 @@ entReady = true; return;
     lastPlayingVid = vid;
     if (resumeVid && vid === resumeVid) { // the episode that was on before the restart: back to where it was
       const t = resumeAt; resumeVid = null;
+      segVid = vid; segStart = resumeSeg;
       if (t > 10) setTimeout(() => { try { if (curVideoId() === vid && entPlayer.getCurrentTime() < t - 10) entPlayer.seekTo(Math.max(0, t - 5), true); } catch (err) {} }, 1500);
       return;
     }
     resumeVid = null;
+    segVid = vid; segStart = 0;
+    const part = rot.parts && rot.parts[vid];
+    if (part > 0) { // a long video that stopped part-way last time: carry on from there
+      segStart = part;
+      setTimeout(() => { try { if (curVideoId() === vid && entPlayer.getCurrentTime() < part - 10) entPlayer.seekTo(Math.max(0, part - 5), true); } catch (err) {} }, 1500);
+    }
     if (rot.pos) rot.pos = null;   // a new episode: the old saved spot no longer applies (cleared with the next save)
     // A new video that already played in this playlist (e.g. YouTube moved on by itself): go to one that hasn't
     if (!switching && vid && playedHere().includes(vid) && unplayedIndexes().length) return playNextUnplayed();
@@ -352,7 +359,7 @@ entReady = true; return;
     markTimer = setTimeout(() => { if (curVideoId() === vid) markPlayed(vid); }, 30000); // counts as played after 30 s
   } else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) {
     if (e.data === YT.PlayerState.PAUSED) entPlaying = false;
-    if (e.data === YT.PlayerState.ENDED) { markPlayed(curVideoId()); setTimeout(() => { if (!switching) playNextUnplayed(); }, 500); } // next: a random unplayed video, or the next playlist
+    if (e.data === YT.PlayerState.ENDED) { const done = curVideoId(); if (rot.parts && rot.parts[done]) { delete rot.parts[done]; saveRot(); } markPlayed(done); setTimeout(() => { if (!switching) playNextUnplayed(); }, 500); } // next: a random unplayed video, or the next playlist
   }
 }
 
@@ -398,7 +405,7 @@ if (h && (Array.isArray(h.round) || h.played)) { rot = Object.assign({ round: []
 }).catch(() => {}),
 new Promise(r => setTimeout(r, 8000))
 ]);
-let currentPlaylist = null, entRandomised = false, markTimer = null, resumeVid = null, resumeAt = 0;
+let currentPlaylist = null, entRandomised = false, markTimer = null, resumeVid = null, resumeAt = 0, resumeSeg = 0, segVid = null, segStart = 0;
 
 // Before the page restarts itself (hourly refresh, or Restart on the remote): save the episode and how far in,
 // then reload. Only at these moments - no saving on a timer.
@@ -408,7 +415,7 @@ if (reloading) return; reloading = true;
 let pos = null;
 try {
 const vid = curVideoId(), t = entPlayer.getCurrentTime();
-if (!linkMode && currentPlaylist && vid && t > 10) pos = { list: currentPlaylist, vid, t: Math.floor(t) };
+if (!linkMode && currentPlaylist && vid && t > 10) pos = { list: currentPlaylist, vid, t: Math.floor(t), seg: vid === segVid ? Math.floor(segStart) : 0 };
 } catch (e) {}
 if (!HISTORY_URL) return location.reload();
 rot.pos = pos;   // null when nothing to resume (e.g. a video only just started): clears any old spot
@@ -643,7 +650,12 @@ if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) {
 stalledChecks = 0;
 if (st === YT.PlayerState.PLAYING && !linkMode && !switching && LONG_VIDEO_MINUTES) { // a long video: move on after CUT_LONG_AT_MINUTES
 try {
-if (entPlayer.getDuration() > LONG_VIDEO_MINUTES * 60 && entPlayer.getCurrentTime() >= CUT_LONG_AT_MINUTES * 60) { markPlayed(curVideoId()); playNextUnplayed(); }
+const vid = curVideoId(), t = entPlayer.getCurrentTime(), dur = entPlayer.getDuration();
+if (vid && vid === segVid && dur > LONG_VIDEO_MINUTES * 60 && t >= segStart + CUT_LONG_AT_MINUTES * 60 && dur - t > 300) {
+(rot.parts = rot.parts || {})[vid] = Math.floor(t);   // carry on from here next time
+const p = playedHere(); if (!p.includes(vid)) p.push(vid);
+saveRot(); playNextUnplayed();
+}
 } catch (e) {}
 }
 return;
@@ -897,7 +909,7 @@ else if (c.cmd === "show") { // end the clinic break early
 if (mode === "break") { clearTimeout(itemTimer); clearTimeout(clinicWatch); try { clinicPlayer && clinicPlayer.stopVideo(); } catch (e) {} endBreak(); }
 }
 else if (c.cmd === "reset") { // forget the watch history: a fresh round starts with what is playing now
-rot = { round: currentPlaylist ? [currentPlaylist] : [], current: currentPlaylist, played: {}, pos: null };
+rot = { round: currentPlaylist ? [currentPlaylist] : [], current: currentPlaylist, played: {}, pos: null, parts: {} };
 saveRot();
 }
 else if (c.cmd === "reload") return saveAndReload();
