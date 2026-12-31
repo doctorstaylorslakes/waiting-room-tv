@@ -103,6 +103,10 @@ const CAPTIONS              = true;  // show English captions on videos that hav
 const SOUND = true;              // play the videos' sound (false = always muted)
 const VOLUME = 40;               // 0–100 – the YouTube player's volume (adverts play at this same level); fine-tune with the TV's own volume
 
+// WATCH HISTORY: kept in a Google Sheet ("Waiting Room TV – watch history") because the TV player can't store it.
+// Read once when the page starts; saved in the background (never pauses the video) when a new video starts.
+const HISTORY_URL = "https://script.google.com/macros/s/AKfycbxlbcRFIwpwG0TpOAXHK6fK1CQxtpj0YCwoKnCbm5J4HsS_4HgVO9X3lF_cRX11U57-/exec";   // the Apps Script web app's /exec address; "" = off
+
 // NOTICE PANEL: short notices that slide out beside the corner logo while the show is full screen.
 // Each line below is one card (keep them short). Cards roll over every NOTICE_CARD_SECONDS. The panel stays out
 // for at least NOTICE_ON_SECONDS, always finishing the topic it is on, then hides for NOTICE_OFF_SECONDS.
@@ -290,7 +294,7 @@ try { localStorage.setItem("tvDiag", "1"); store = localStorage.getItem("tvDiag"
 let quality = "", loaded = 0;
 try { quality = entPlayer.getPlaybackQuality(); loaded = Math.round(entPlayer.getVideoLoadedFraction() * 100); } catch (e) {}
 return { upMin: Math.round((Date.now() - loadedAt) / 60000), bufCount: bufLog.length, bufSec: Math.round(bufLog.reduce((t, b) => t + b[1], 0) + (bufStart ? (Date.now() - bufStart) / 1000 : 0)),
-  bufNow: !!bufStart, quality, loaded, storage: store, historyKept: rotLoaded };
+  bufNow: !!bufStart, quality, loaded, storage: store, historyKept: rotLoaded, fromSheet: historyFromSheet };
 }
 
 function onEntState(e) {
@@ -351,7 +355,26 @@ function onClinicState(e) {
 let rot = { round: [], current: null, played: {} };
 let rotLoaded = false;   // did the TV player still have the watch history from before? (diagnostics)
 try { const saved = localStorage.getItem("tvRotation"); rotLoaded = !!saved; rot = Object.assign(rot, JSON.parse(saved || "{}")); } catch (e) {}
-function saveRot() { try { localStorage.setItem("tvRotation", JSON.stringify(rot)); } catch (e) {} }
+let historyTimer = null;
+function saveRot() {
+try { localStorage.setItem("tvRotation", JSON.stringify(rot)); } catch (e) {}
+if (!HISTORY_URL) return;
+clearTimeout(historyTimer);   // several changes close together are sent as one save
+historyTimer = setTimeout(() => {
+const names = {};
+ENTERTAINMENT_PLAYLISTS.forEach(p => { if (p.id) names[p.id] = p.name; });
+// fire-and-forget: the video keeps playing whatever Google does
+fetch(HISTORY_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ rot, names }) }).catch(() => {});
+}, 3000);
+}
+// Fetch the saved history from the sheet at start-up (gives up after 8 s so the TV never waits long)
+let historyFromSheet = false;
+const historyLoaded = !HISTORY_URL ? Promise.resolve() : Promise.race([
+fetch(HISTORY_URL, { cache: "no-store" }).then(r => r.json()).then(h => {
+if (h && (Array.isArray(h.round) || h.played)) { rot = Object.assign({ round: [], current: null, played: {} }, h); rotLoaded = true; historyFromSheet = true; }
+}).catch(() => {}),
+new Promise(r => setTimeout(r, 8000))
+]);
 let currentPlaylist = null, entRandomised = false, markTimer = null;
 
 // moveOn = false: carry on with the unfinished playlist. Otherwise a random playlist that hasn't had its turn this round.
@@ -660,14 +683,14 @@ window.onYouTubeIframeAPIReady = function () {
     width: PW, height: PH,
     playerVars: vars,
     events: {
-      onReady: () => {
+      onReady: () => historyLoaded.then(() => {   // wait for the saved history (at most 8 s)
         if (ENTERTAINMENT_PLAYLISTS.length) entPlayer.cuePlaylist({ listType: "playlist", list: pickPlaylist() });
         else if (ENTERTAINMENT_VIDEOS.length) entPlayer.cuePlaylist(ENTERTAINMENT_VIDEOS);
         else return;
         entPlayer.setLoop(false); // at the end of a playlist we pick a new one (see advanceEnt)
         soundOn(entPlayer);
         setTimeout(() => { entReady = true; }, 8000);   // safety net if YouTube never reports "cued"
-      },
+      }),
       onStateChange: onEntState,
       onError: onEntError,
     },
