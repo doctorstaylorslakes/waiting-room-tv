@@ -280,7 +280,22 @@ function startEntertainment() {
 entTimer = setTimeout(startBreak, ENTERTAINMENT_MINUTES * 60 * 1000);
 }
 
+// Diagnostics for the remote's status reply: how often the show has been loading (buffering) in the last hour
+let bufStart = 0; const bufLog = [];
+function diag() {
+const hourAgo = Date.now() - 3600000;
+while (bufLog.length && bufLog[0][0] < hourAgo) bufLog.shift();
+let store = false;
+try { localStorage.setItem("tvDiag", "1"); store = localStorage.getItem("tvDiag") === "1"; } catch (e) {}
+let quality = "", loaded = 0;
+try { quality = entPlayer.getPlaybackQuality(); loaded = Math.round(entPlayer.getVideoLoadedFraction() * 100); } catch (e) {}
+return { upMin: Math.round((Date.now() - loadedAt) / 60000), bufCount: bufLog.length, bufSec: Math.round(bufLog.reduce((t, b) => t + b[1], 0) + (bufStart ? (Date.now() - bufStart) / 1000 : 0)),
+  bufNow: !!bufStart, quality, loaded, storage: store, historyKept: rotLoaded };
+}
+
 function onEntState(e) {
+  if (e.data === YT.PlayerState.BUFFERING) { if (!bufStart) bufStart = Date.now(); }
+  else if (bufStart) { bufLog.push([bufStart, (Date.now() - bufStart) / 1000]); bufStart = 0; }
   if (e.data === YT.PlayerState.CUED && !entReady) {
 // First time the playlist is ready: jump to a random video in it that hasn't played yet
 if (!entRandomised && currentPlaylist) {
@@ -334,7 +349,8 @@ function onClinicState(e) {
 // Remembered on the TV player: which playlists have had their turn this round, the playlist now playing,
 // and which videos of each playlist have played. (If the player can't store it, it lasts until the next refresh.)
 let rot = { round: [], current: null, played: {} };
-try { rot = Object.assign(rot, JSON.parse(localStorage.getItem("tvRotation") || "{}")); } catch (e) {}
+let rotLoaded = false;   // did the TV player still have the watch history from before? (diagnostics)
+try { const saved = localStorage.getItem("tvRotation"); rotLoaded = !!saved; rot = Object.assign(rot, JSON.parse(saved || "{}")); } catch (e) {}
 function saveRot() { try { localStorage.setItem("tvRotation", JSON.stringify(rot)); } catch (e) {} }
 let currentPlaylist = null, entRandomised = false, markTimer = null;
 
@@ -789,7 +805,7 @@ if (linkMode && linkMode.type === "file") { title = linkMode.name; st = linkVide
 if (linkMode) title = "Your link: " + (title || "loading…");
 let total = 0; try { total = (entPlayer.getPlaylist() || []).length; } catch (e) {}
 const body = JSON.stringify({ title, playlist: currentPlaylist, mode: mode === "break" ? "Clinic break" : "Show", playing: st === 1, muted,
-  link: !!linkMode, linkResult, left: linkMode ? 0 : unplayedIndexes().length, total: linkMode ? 0 : total, round: (rot.round || []).length, lists: PLAYLIST_IDS.length,
+  diag: diag(), link: !!linkMode, linkResult, left: linkMode ? 0 : unplayedIndexes().length, total: linkMode ? 0 : total, round: (rot.round || []).length, lists: PLAYLIST_IDS.length,
   playlists: ENTERTAINMENT_PLAYLISTS.map(p => ({ id: p.id, name: p.name, note: p.note })) });
 try { if (remoteClient && remoteClient.connected) remoteClient.publish(REMOTE_CHANNEL + "/status", body, { qos: 1 }); } catch (e) {}
 }
