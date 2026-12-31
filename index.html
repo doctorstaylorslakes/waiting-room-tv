@@ -80,7 +80,12 @@ const ENTERTAINMENT_PLAYLISTS = [
   { id: "PLvTEs22d66dk_uocheuh675R32yZPj1Gz", name: "Disasters at Sea – Season 1", note: "Disasters At Sea · full episodes" },
   { id: "PLvTEs22d66dl1Wd5NF_QCVS-BVZOShgSg", name: "Disasters at Sea – Season 2", note: "Disasters At Sea · full episodes" },
   { id: "PLvTEs22d66dlPStmssaQfASAwbNPBlkxG", name: "Disasters at Sea – Season 3", note: "Disasters At Sea · full episodes" },
+  { id: "PLiXVS8S6-YAU9Idf0Vi3H_XwH41_n_MAi", name: "Dangerous Flights", note: "Mayday: Air Disaster · full episodes" },
 ];
+// Long videos: anything longer than LONG_VIDEO_MINUTES moves on (like a normal video end) after CUT_LONG_AT_MINUTES.
+// Counted by the video's own clock, so a restart part-way through doesn't reset it.
+const LONG_VIDEO_MINUTES  = 60;
+const CUT_LONG_AT_MINUTES = 30;
 const PLAYLIST_IDS = ENTERTAINMENT_PLAYLISTS.map(p => p.id || p);
 
 // Used only if the playlist list above is empty: individual YouTube video IDs (the part after "watch?v=").
@@ -634,7 +639,15 @@ if (!entPlayer || !entReady) return;
 if (linkMode && linkMode.type === "file") { stalledChecks = 0; return; } // a linked video file looks after itself
 try { if (clinicPlayer && [1, 3].includes(clinicPlayer.getPlayerState())) { stalledChecks = 0; return; } } catch (e) {} // a clinic video is on
 let st; try { st = entPlayer.getPlayerState(); } catch (e) { return; }
-if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) { stalledChecks = 0; return; }
+if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) {
+stalledChecks = 0;
+if (st === YT.PlayerState.PLAYING && !linkMode && !switching && LONG_VIDEO_MINUTES) { // a long video: move on after CUT_LONG_AT_MINUTES
+try {
+if (entPlayer.getDuration() > LONG_VIDEO_MINUTES * 60 && entPlayer.getCurrentTime() >= CUT_LONG_AT_MINUTES * 60) { markPlayed(curVideoId()); playNextUnplayed(); }
+} catch (e) {}
+}
+return;
+}
 if (showStopped()) { stalledChecks = 0; return playNextUnplayed(); }
 stalledChecks++;
 if (stalledChecks === 2) { try { soundOn(entPlayer); entPlayer.playVideo(); } catch (e) {} }
