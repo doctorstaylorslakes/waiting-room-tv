@@ -228,7 +228,7 @@ function showSlide(src, done) {
 
 function startBreak() {
   clearTimeout(entTimer); clearTimeout(entWatch);   // the show keeps playing (small window) during the break
-  if (!linkMode && RELOAD_HOURS && Date.now() - loadedAt > RELOAD_HOURS * 3600 * 1000) return location.reload();
+  if (!linkMode && RELOAD_HOURS && Date.now() - loadedAt > RELOAD_HOURS * 3600 * 1000) return saveAndReload();
   if (linkMode && linkMode.type === "file") { linkVideo.pause(); entPlaying = false; }   // a linked video file waits during the break (too heavy to shrink on this TV)
   mode = "break"; breakElapsed = 0;
   nextBreakItem();
@@ -306,10 +306,19 @@ function onEntState(e) {
 // First time the playlist is ready: jump to a random video in it that hasn't played yet
 if (!entRandomised && currentPlaylist) {
 entRandomised = true;
+// Restarted by the page itself (hourly refresh or the remote): carry on with the same episode
+const pos = rot.pos;
+let list = []; try { list = entPlayer.getPlaylist() || []; } catch (err) {}
+const at = pos && pos.list === currentPlaylist && pos.vid ? list.indexOf(pos.vid) : -1;
+if (at >= 0) {
+resumeVid = pos.vid; resumeAt = +pos.t || 0;
+if (at > 0) { entPlayer.cuePlaylist({ listType: "playlist", list: currentPlaylist, index: at }); return; }
+} else {
 let left = unplayedIndexes();
 if (!left.length) { delete rot.played[currentPlaylist]; saveRot(); left = unplayedIndexes(); }
 const i = left[Math.floor(Math.random() * left.length)];
 if (i > 0) { entPlayer.cuePlaylist({ listType: "playlist", list: currentPlaylist, index: i }); return; }
+}
 }
 try { entPlayer.setLoop(false); entPlayer.setShuffle(false); } catch (err) {}
 entReady = true; return;
@@ -325,6 +334,13 @@ entReady = true; return;
     const vid = curVideoId();
     if (vid === lastPlayingVid) return;   // the same video carrying on after buffering or a pause
     lastPlayingVid = vid;
+    if (resumeVid && vid === resumeVid) { // the episode that was on before the restart: back to where it was
+      const t = resumeAt; resumeVid = null;
+      if (t > 10) setTimeout(() => { try { if (curVideoId() === vid && entPlayer.getCurrentTime() < t - 10) entPlayer.seekTo(Math.max(0, t - 5), true); } catch (err) {} }, 1500);
+      return;
+    }
+    resumeVid = null;
+    if (rot.pos) rot.pos = null;   // a new episode: the old saved spot no longer applies (cleared with the next save)
     // A new video that already played in this playlist (e.g. YouTube moved on by itself): go to one that hasn't
     if (!switching && vid && playedHere().includes(vid) && unplayedIndexes().length) return playNextUnplayed();
     clearTimeout(markTimer);
@@ -377,7 +393,28 @@ if (h && (Array.isArray(h.round) || h.played)) { rot = Object.assign({ round: []
 }).catch(() => {}),
 new Promise(r => setTimeout(r, 8000))
 ]);
-let currentPlaylist = null, entRandomised = false, markTimer = null;
+let currentPlaylist = null, entRandomised = false, markTimer = null, resumeVid = null, resumeAt = 0;
+
+// Before the page restarts itself (hourly refresh, or Restart on the remote): save the episode and how far in,
+// then reload. Only at these moments - no saving on a timer.
+let reloading = false;
+function saveAndReload() {
+if (reloading) return; reloading = true;
+let pos = null;
+try {
+const vid = curVideoId(), t = entPlayer.getCurrentTime();
+if (!linkMode && currentPlaylist && vid && t > 10) pos = { list: currentPlaylist, vid, t: Math.floor(t) };
+} catch (e) {}
+if (!HISTORY_URL) return location.reload();
+rot.pos = pos;   // null when nothing to resume (e.g. a video only just started): clears any old spot
+clearTimeout(historyTimer);
+try { localStorage.setItem("tvRotation", JSON.stringify(rot)); } catch (e) {}
+const names = {};
+ENTERTAINMENT_PLAYLISTS.forEach(p => { if (p.id) names[p.id] = p.name; });
+fetch(HISTORY_URL, { method: "POST", mode: "no-cors", keepalive: true, headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ rot, names }) })
+.catch(() => {}).finally(() => setTimeout(() => location.reload(), 500));
+setTimeout(() => location.reload(), 6000);   // never wait longer than this for Google
+}
 
 // moveOn = false: carry on with the unfinished playlist. Otherwise a random playlist that hasn't had its turn this round.
 function pickPlaylist(moveOn) {
@@ -847,10 +884,10 @@ else if (c.cmd === "show") { // end the clinic break early
 if (mode === "break") { clearTimeout(itemTimer); clearTimeout(clinicWatch); try { clinicPlayer && clinicPlayer.stopVideo(); } catch (e) {} endBreak(); }
 }
 else if (c.cmd === "reset") { // forget the watch history: a fresh round starts with what is playing now
-rot = { round: currentPlaylist ? [currentPlaylist] : [], current: currentPlaylist, played: {} };
+rot = { round: currentPlaylist ? [currentPlaylist] : [], current: currentPlaylist, played: {}, pos: null };
 saveRot();
 }
-else if (c.cmd === "reload") return location.reload();
+else if (c.cmd === "reload") return saveAndReload();
 if (c.cmd !== "status") linkResult = c.cmd === "play" ? linkResult : "";
 setTimeout(sendStatus, c.cmd === "status" ? 0 : c.cmd === "play" ? 9000 : 6000); // tell the remote what's on now
 }
